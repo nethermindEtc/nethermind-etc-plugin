@@ -45,7 +45,7 @@ internal class Etchash : IEthash
         }
 
         ulong dataSize = EthashBase.GetDataSize(cacheEpoch.DagEpoch);
-        var headerHash = Keccak.Compute(new HeaderDecoder().Encode(header, RlpBehaviors.ForSealing).Bytes);
+        var headerHash = Keccak.Compute(new HeaderDecoder().Encode(header, RlpBehaviors.ForSealing));
         (_, ValueHash256 result, bool mixHashOk) = EthashBase.Hashimoto(dataSize, dataSet, headerHash, header.MixHash, header.Nonce);
         bool meetsTarget = EthashBase.IsValidPoWResult(mixHashOk, result.Bytes, header.Difficulty);
 
@@ -61,7 +61,7 @@ internal class Etchash : IEthash
 
         TryGetDataSet(cacheEpoch, header.Number, out var dataSet);
         dataSet ??= BuildCache(cacheEpoch);
-        var headerHash = Keccak.Compute(new HeaderDecoder().Encode(header, RlpBehaviors.ForSealing).Bytes);
+        var headerHash = Keccak.Compute(new HeaderDecoder().Encode(header, RlpBehaviors.ForSealing));
         ulong nonce = startNonce ?? (ulong)Random.Shared.NextInt64();
         ulong dataSize = EthashBase.GetDataSize(cacheEpoch.DagEpoch);
         while (true)
