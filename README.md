@@ -19,17 +19,20 @@ Plugin to add Ethereum Classic (ETC) support to Nethermind.
 cp Nethermind.EthereumClassic.dll /path/to/nethermind/plugins/
 mkdir -p /path/to/nethermind/chainspecs/
 cp chainspecs/*.json /path/to/nethermind/chainspecs/
-cp configs/*.cfg /path/to/nethermind/configs/
+mkdir -p /path/to/nethermind/configs/
+cp configs/*.json /path/to/nethermind/configs/
 ```
 
 ## Usage
 
+Nethermind looks up `--config` names in `--configs-dir`, so pass it along with the config:
+
 ```bash
 # ETC Mainnet
-./nethermind --config classic
+./nethermind --configs-dir configs --config classic
 
 # Mordor Testnet
-./nethermind --config mordor
+./nethermind --configs-dir configs --config mordor
 
 # Or with explicit chainspec
 ./nethermind --Init.ChainSpecPath=chainspecs/classic.json
@@ -40,7 +43,7 @@ cp configs/*.cfg /path/to/nethermind/configs/
 The `classic` and `mordor` configs snap sync by default, from a pivot block shipped in the config and refreshed on every release. A node that already has a database keeps syncing the way it started. To full sync from genesis instead:
 
 ```bash
-./nethermind --config classic --Sync.FastSync false --Sync.SnapSync false
+./nethermind --configs-dir configs --config classic --Sync.FastSync false --Sync.SnapSync false
 ```
 
 ## Mining (PoW)

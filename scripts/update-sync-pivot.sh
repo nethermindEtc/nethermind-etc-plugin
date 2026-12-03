@@ -12,7 +12,7 @@
 # head it hears from peers. An older pivot just means more headers to fetch.
 #
 # Usage: scripts/update-sync-pivot.sh <classic|mordor>
-#   Edits configs/<network>.cfg. The reference RPC comes from the environment
+#   Edits configs/<network>.json. The reference RPC comes from the environment
 #   (CLASSIC_PIVOT_RPC_URL for classic, MORDOR_PIVOT_RPC_URL for mordor) and is
 #   never printed, so CI logs don't reveal which node we trust.
 
@@ -26,7 +26,7 @@ case "$NETWORK" in
 esac
 RPC="${!RPC_VAR:-}"
 [ -n "$RPC" ] || { echo "ERROR: $RPC_VAR is not set" >&2; exit 1; }
-CFG="configs/$NETWORK.cfg"
+CFG="configs/$NETWORK.json"
 
 # Far enough behind head that no reorg can touch it, rounded so the value reads
 # as a deliberate checkpoint.

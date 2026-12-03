@@ -5,7 +5,6 @@
     "GenesisHash": "0xd4e56740f876aef8c010b86a40d5f56745a118d0906a34e69aec8c0db1cb8fa3",
     "BaseDbPath": "nethermind_db/classic",
     "LogFileName": "classic.log",
-    "MemoryHint": 2048000000,
     "DiscoveryEnabled": true
   },
   "Sync": {

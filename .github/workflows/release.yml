@@ -132,7 +132,8 @@ jobs:
           cp plugin/chainspecs/*.json nethermind/chainspecs/
 
           # Copy configs
-          cp plugin/configs/*.cfg nethermind/configs/
+          mkdir -p nethermind/configs
+          cp plugin/configs/*.json nethermind/configs/
 
       - name: Create bundle archive
         run: |
