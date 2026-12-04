@@ -5,7 +5,6 @@
 using System;
 using Nethermind.Consensus.Rewards;
 using Nethermind.Core;
-using Nethermind.Evm.TransactionProcessing;
 using Nethermind.Int256;
 
 namespace Nethermind.EthereumClassic;
@@ -16,7 +15,7 @@ namespace Nethermind.EthereumClassic;
 /// Era period is configurable: ETC mainnet uses 5M blocks, Mordor uses 2M blocks.
 /// This operates independently of the spec system to avoid Fork ID conflicts per ECIP-1082.
 /// </summary>
-public class EtcRewardCalculator : IRewardCalculator, IRewardCalculatorSource
+public class EtcRewardCalculator : IRewardCalculator
 {
     private readonly ulong _eraPeriod;
 
@@ -53,6 +52,4 @@ public class EtcRewardCalculator : IRewardCalculator, IRewardCalculatorSource
 
         return rewards;
     }
-
-    public IRewardCalculator Get(ITransactionProcessor processor) => this;
 }

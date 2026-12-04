@@ -124,7 +124,7 @@ internal sealed class RemoteSealerClient : IRemoteSealerClient
     private static Hash256 ComputePowHash(BlockHeader header)
     {
         // Encode header without nonce/mixHash (ForSealing)
-        byte[] encoded = new HeaderDecoder().Encode(header, RlpBehaviors.ForSealing).Bytes;
+        byte[] encoded = new HeaderDecoder().Encode(header, RlpBehaviors.ForSealing);
         return Keccak.Compute(encoded);
     }
 

@@ -98,7 +98,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       - name: Update version files
         env:
@@ -146,8 +146,8 @@ jobs:
           path: |
             Directory.Packages.props
             src/Nethermind.EthereumClassic/Nethermind.EthereumClassic.csproj
-            configs/classic.cfg
-            configs/mordor.cfg
+            configs/classic.json
+            configs/mordor.json
 
   integration-test:
     needs: [check-and-update, build]
@@ -179,7 +179,8 @@ jobs:
           cp plugin/publish/Nethermind.EthereumClassic.dll nethermind/plugins/
           mkdir -p nethermind/chainspecs
           cp plugin/chainspecs/*.json nethermind/chainspecs/
-          cp plugin/configs/*.cfg nethermind/configs/
+          mkdir -p nethermind/configs
+          cp plugin/configs/*.json nethermind/configs/
 
       - name: Run integration tests
         run: ./scripts/integration-test.sh ./nethermind
@@ -229,7 +230,8 @@ jobs:
 
           # Copy chainspecs and configs from the plugin artifact
           cp plugin/chainspecs/*.json nethermind/chainspecs/
-          cp plugin/configs/*.cfg nethermind/configs/
+          mkdir -p nethermind/configs
+          cp plugin/configs/*.json nethermind/configs/
 
       - name: Create bundle archive
         env:
@@ -271,7 +273,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add Directory.Packages.props src/Nethermind.EthereumClassic/Nethermind.EthereumClassic.csproj configs/classic.cfg configs/mordor.cfg
+          git add Directory.Packages.props src/Nethermind.EthereumClassic/Nethermind.EthereumClassic.csproj configs/classic.json configs/mordor.json
           # On a `replace` rebuild the version doesn't change; only the pivots
           # may, and there may be nothing to commit.
           if git diff --cached --quiet; then
@@ -387,7 +389,7 @@ jobs:
           # The check job skips versions whose branch already exists, so this creates it.
           # A plain push fails instead of overwriting if one appeared in the meantime.
           git checkout -b "$BRANCH_NAME"
-          git add Directory.Packages.props src/Nethermind.EthereumClassic/Nethermind.EthereumClassic.csproj configs/classic.cfg configs/mordor.cfg
+          git add Directory.Packages.props src/Nethermind.EthereumClassic/Nethermind.EthereumClassic.csproj configs/classic.json configs/mordor.json
           git commit -m "chore: update to Nethermind $NEW_VERSION"
           git push -u origin "$BRANCH_NAME"
 

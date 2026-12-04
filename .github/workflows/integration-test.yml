@@ -20,7 +20,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       - name: Build & publish plugin
         run: |
@@ -48,7 +48,8 @@ jobs:
           cp publish/Nethermind.EthereumClassic.dll nethermind/plugins/
           mkdir -p nethermind/chainspecs
           cp chainspecs/*.json nethermind/chainspecs/
-          cp configs/*.cfg nethermind/configs/
+          mkdir -p nethermind/configs
+          cp configs/*.json nethermind/configs/
 
       - name: Run integration tests
         run: |

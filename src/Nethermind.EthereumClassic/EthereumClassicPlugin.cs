@@ -123,10 +123,10 @@ public class EthereumClassicModule(
             .As<IDifficultyCalculator>()
             .SingleInstance();
 
-        // Override IRewardCalculatorSource with ETC-specific implementation
+        // Override IRewardCalculator with ETC-specific implementation
         // Era period is configurable: 5M for mainnet, 2M for Mordor
         builder.Register(_ => new EtcRewardCalculator(ecip1017EraRounds))
-            .As<IRewardCalculatorSource>()
+            .As<IRewardCalculator>()
             .SingleInstance();
 
         // Register ISealValidator (previously provided by EthashPlugin)

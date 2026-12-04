@@ -1,19 +1,18 @@
 {
   "$schema": "https://raw.githubusercontent.com/NethermindEth/core-scripts/refs/heads/main/schemas/config.json",
   "Init": {
-    "ChainSpecPath": "chainspecs/classic.json",
-    "GenesisHash": "0xd4e56740f876aef8c010b86a40d5f56745a118d0906a34e69aec8c0db1cb8fa3",
-    "BaseDbPath": "nethermind_db/classic",
-    "LogFileName": "classic.log",
-    "MemoryHint": 2048000000,
+    "ChainSpecPath": "chainspecs/mordor.json",
+    "GenesisHash": "0xa68ebde7932eccb177d38d55dcc6461a019dd795a681e59b5a3e4f3a7259a3f1",
+    "BaseDbPath": "nethermind_db/mordor",
+    "LogFileName": "mordor.log",
     "DiscoveryEnabled": true
   },
   "Sync": {
     "FastSync": true,
     "SnapSync": true,
-    "PivotNumber": 25563000,
-    "PivotHash": "0x3c87cdaab3ed5cf6d0b624aefbf013d2d26508e0f04285607851cc40a1db0459",
-    "PivotTotalDifficulty": "26465505882603383054813",
+    "PivotNumber": 17466000,
+    "PivotHash": "0x9a02ead2d0cb3512f83d84e57d1485e798720680b65086c9d725ca003bd472f0",
+    "PivotTotalDifficulty": "181196982244317",
     "SnapServingEnabled": false
   },
   "Receipt": {
@@ -22,10 +21,10 @@
     "CompactTxIndex": true
   },
   "Network": {
-    "DiscoveryDns": "enrtree://AJE62Q4DUX4QMMXEHCSSCSC65TDHZYSMONSD64P3WULVLSF6MRQ3K@all.classic.etcdisco.net"
+    "DiscoveryDns": "enrtree://AJE62Q4DUX4QMMXEHCSSCSC65TDHZYSMONSD64P3WULVLSF6MRQ3K@all.mordor.etcdisco.net"
   },
   "Metrics": {
-    "NodeName": "Ethereum Classic"
+    "NodeName": "Mordor Testnet"
   },
   "JsonRpc": {
     "Enabled": true,

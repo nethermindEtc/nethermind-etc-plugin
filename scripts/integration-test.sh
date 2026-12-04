@@ -72,7 +72,7 @@ mine_and_wait() {
     return 1
 }
 
-# Must match EtcMining.Coinbase in configs/test-mining.cfg
+# Must match EtcMining.Coinbase in configs/test-mining.json
 EXPECTED_COINBASE="0x0000000000000000000000000000000000000001"
 
 # Lowercased miner of block <hex number>
@@ -105,7 +105,7 @@ start_node() {
     echo ""
     echo "Starting Nethermind from $NETHERMIND_DIR with config test-mining ($name phase)..."
     rm -rf "$NETHERMIND_DIR/data-$name"
-    "$NETHERMIND_BIN" --config test-mining --datadir "$NETHERMIND_DIR/data-$name" "$@" \
+    "$NETHERMIND_BIN" --configs-dir "$NETHERMIND_DIR/configs" --config test-mining --datadir "$NETHERMIND_DIR/data-$name" "$@" \
         > "$NETHERMIND_LOG" 2>&1 &
     NETHERMIND_PID=$!
     echo "Nethermind started with PID $NETHERMIND_PID"
@@ -353,7 +353,7 @@ expect_startup_failure() {
     NETHERMIND_LOG="$NETHERMIND_DIR/nethermind-test-$name.log"
     echo ""
     echo "Starting Nethermind with an invalid config ($name)..."
-    "$NETHERMIND_BIN" --config test-mining --datadir "$NETHERMIND_DIR/data-$name" "$@" \
+    "$NETHERMIND_BIN" --configs-dir "$NETHERMIND_DIR/configs" --config test-mining --datadir "$NETHERMIND_DIR/data-$name" "$@" \
         > "$NETHERMIND_LOG" 2>&1 &
     NETHERMIND_PID=$!
 
