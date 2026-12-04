@@ -93,7 +93,11 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        arch: [linux-arm64, linux-x64, macos-arm64, macos-x64, windows-x64]
+        arch: [linux-arm64, linux-x64, macos-arm64, macos-x64, windows-arm64, windows-x64]
+        include:
+          # Nethermind publishes windows-arm64 since 2.3.0: skip it when rebuilding older versions.
+          - arch: windows-arm64
+            optional: true
 
     steps:
       - name: Download plugin artifact
@@ -103,6 +107,7 @@ jobs:
           path: plugin
 
       - name: Download Nethermind release
+        id: download
         env:
           GH_TOKEN: ${{ github.token }}
           NETHERMIND_TAG: ${{ needs.build.outputs.nethermind_tag }}
@@ -112,13 +117,21 @@ jobs:
           NETHERMIND_REPO: ${{ inputs.nethermind_repo || 'NethermindEth/nethermind' }}
         run: |
           PATTERN="*-${{ matrix.arch }}.zip"
+          if [ "${{ matrix.optional }}" = "true" ] && ! gh release view "$NETHERMIND_TAG" --repo "$NETHERMIND_REPO" \
+              --json assets --jq '.assets[].name' | grep -q -- "-${{ matrix.arch }}.zip$"; then
+            echo "::notice::No ${{ matrix.arch }} build in $NETHERMIND_REPO release $NETHERMIND_TAG, skipping this bundle"
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           echo "Downloading asset matching $PATTERN from $NETHERMIND_REPO release $NETHERMIND_TAG"
           gh release download "$NETHERMIND_TAG" \
             --repo "$NETHERMIND_REPO" \
             --pattern "$PATTERN" \
             --output nethermind.zip
+          echo "available=true" >> "$GITHUB_OUTPUT"
 
       - name: Extract and integrate plugin
+        if: steps.download.outputs.available == 'true'
         run: |
           unzip nethermind.zip -d nethermind
 
@@ -136,11 +149,13 @@ jobs:
           cp plugin/configs/*.json nethermind/configs/
 
       - name: Create bundle archive
+        if: steps.download.outputs.available == 'true'
         run: |
           cd nethermind
           zip -r ../nethermind-etc-v${{ needs.build.outputs.version }}-${{ matrix.arch }}.zip .
 
       - name: Upload bundle artifact
+        if: steps.download.outputs.available == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: bundle-${{ matrix.arch }}
