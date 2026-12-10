@@ -4,20 +4,46 @@ on:
   schedule:
     - cron: '0 */6 * * *'  # Every 6 hours
   workflow_dispatch:        # Manual trigger
+    inputs:
+      dry_run:
+        description: 'Check, build and test, but open no pull request.'
+        type: boolean
+        default: false
+      simulate_republish:
+        description: 'Treat the current Nethermind release as re-published, to exercise the rebuild path. Never opens a pull request.'
+        type: boolean
+        default: false
+
+# One run at a time: two runs acting on the same upstream state would both push.
+concurrency:
+  group: auto-update
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    # Named explicitly so every step runs under `bash -eo pipefail`. The implicit
+    # default is `bash -e`, which ignores a failure on the left side of a pipe.
+    shell: bash
 
 env:
   NETHERMIND_REPO: NethermindEth/nethermind
+  # The upstream archives the bundles are built from, see scripts/nethermind-release-manifest.sh
+  PIN: nethermind-release.sha256
 
 jobs:
   check-and-update:
     runs-on: ubuntu-latest
     outputs:
+      # upgrade (newer upstream version), rebuild (same version, re-published) or none
+      action: ${{ steps.check.outputs.action }}
+      branch: ${{ steps.check.outputs.branch }}
       new_version: ${{ steps.check.outputs.new_version }}
-      plugin_version: ${{ steps.check.outputs.plugin_version }}
       current_version: ${{ steps.check.outputs.current_version }}
-      needs_update: ${{ steps.check.outputs.needs_update }}
-      release_action: ${{ steps.check.outputs.release_action }}
       nethermind_sha: ${{ steps.check.outputs.nethermind_sha }}
+      manifest_id: ${{ steps.check.outputs.manifest_id }}
 
     steps:
       - name: Checkout
@@ -27,69 +53,16 @@ jobs:
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          # Get latest Nethermind release version + commit SHA
-          LATEST=$(gh api repos/${{ env.NETHERMIND_REPO }}/releases/latest --jq '.tag_name' | sed 's/^v//')
-          LATEST_SHA=$(gh api repos/${{ env.NETHERMIND_REPO }}/releases/latest --jq '.target_commitish' | head -c 8)
-          echo "Latest Nethermind release: $LATEST @ $LATEST_SHA"
-
-          # Get current version from Directory.Packages.props
-          CURRENT=$(grep -oP 'Include="Nethermind.ReferenceAssemblies" Version="\K[^"]+' Directory.Packages.props)
-          echo "Current version in repo: $CURRENT"
-
-          echo "new_version=$LATEST" >> $GITHUB_OUTPUT
-          echo "current_version=$CURRENT" >> $GITHUB_OUTPUT
-          echo "nethermind_sha=$LATEST_SHA" >> $GITHUB_OUTPUT
-
-          # Strict semver-aware upgrade check. Upstream sometimes demotes a published
-          # release to pre-release after we bumped to it; in that window /releases/latest
-          # falls back to the previous stable, so a plain `!=` would attempt a downgrade.
-          HIGHER=$(printf '%s\n%s\n' "$CURRENT" "$LATEST" | sort -V | tail -n1)
-          if [ "$LATEST" != "$CURRENT" ] && [ "$HIGHER" = "$LATEST" ] \
-            && git ls-remote --exit-code --heads origin "auto-update/nethermind-${LATEST}" >/dev/null; then
-            # A previous run already opened the branch for this version, and it may now
-            # carry manual fixes. Rebuilding would only fail again and recreate the branch
-            # on top of them. Delete the branch to retry.
-            echo "needs_update=false" >> $GITHUB_OUTPUT
-            echo "Branch auto-update/nethermind-${LATEST} already exists. Skipping; delete it to retry."
-          elif [ "$LATEST" != "$CURRENT" ] && [ "$HIGHER" = "$LATEST" ]; then
-            # Verify the NuGet package actually exists before attempting update
-            NUGET_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
-              "https://api.nuget.org/v3-flatcontainer/nethermind.referenceassemblies/${LATEST}/nethermind.referenceassemblies.${LATEST}.nupkg")
-            if [ "$NUGET_STATUS" = "200" ]; then
-              echo "needs_update=true" >> $GITHUB_OUTPUT
-              echo "release_action=upgrade" >> $GITHUB_OUTPUT
-              echo "plugin_version=${LATEST}.0" >> $GITHUB_OUTPUT
-              echo "Update needed: $CURRENT -> $LATEST (NuGet package available)"
-            else
-              echo "needs_update=false" >> $GITHUB_OUTPUT
-              echo "Nethermind $LATEST released but NuGet package not yet available (HTTP $NUGET_STATUS). Skipping."
-            fi
-          elif [ "$LATEST" != "$CURRENT" ]; then
-            echo "needs_update=false" >> $GITHUB_OUTPUT
-            echo "Latest stable is $LATEST but repo is on $CURRENT (likely upstream demoted a release to pre-release). Skipping to avoid downgrade."
-          else
-            # Same version. Detect upstream re-publishing the same tag with a new commit
-            # (e.g. a hotfix re-release on the same version number) and rebuild if so.
-            PREV_TAG=$(gh release list --limit 100 --json tagName --jq '.[].tagName' \
-              | grep -E "^v${LATEST//./\\.}\.[0-9]+$" | sort -V | tail -n1)
-            PREV_BODY=$(gh release view "$PREV_TAG" --json body --jq '.body' 2>/dev/null || echo "")
-            USED_SHA=$(printf '%s' "$PREV_BODY" | grep -oE 'Built from Nethermind [^ ]+ @ [a-f0-9]+' | grep -oE '[a-f0-9]+$' | head -1)
-            if [ -n "$USED_SHA" ] && [ "$USED_SHA" != "$LATEST_SHA" ]; then
-              echo "needs_update=true" >> $GITHUB_OUTPUT
-              echo "release_action=replace" >> $GITHUB_OUTPUT
-              echo "plugin_version=${PREV_TAG#v}" >> $GITHUB_OUTPUT
-              echo "Upstream re-published $LATEST: $USED_SHA -> $LATEST_SHA. Rebuilding and replacing $PREV_TAG."
-            else
-              echo "needs_update=false" >> $GITHUB_OUTPUT
-              echo "Already up to date (Nethermind $LATEST @ $LATEST_SHA)"
-            fi
-          fi
+          SIMULATE_REPUBLISH: ${{ inputs.simulate_republish }}
+        run: scripts/check-nethermind-update.sh | tee -a "$GITHUB_OUTPUT"
 
   build:
     needs: check-and-update
-    if: needs.check-and-update.outputs.needs_update == 'true'
+    if: needs.check-and-update.outputs.action != 'none'
     runs-on: ubuntu-latest
+    outputs:
+      # Set once the version files are uploaded, so the pull request job has something to propose.
+      prepared: ${{ steps.prepared.outputs.prepared }}
 
     steps:
       - name: Checkout
@@ -101,10 +74,33 @@ jobs:
           dotnet-version: '11.0.x'
 
       - name: Update version files
+        id: update
         env:
+          GH_TOKEN: ${{ github.token }}
+          ACTION: ${{ needs.check-and-update.outputs.action }}
           NEW_VERSION: ${{ needs.check-and-update.outputs.new_version }}
-          CURRENT_VERSION: ${{ needs.check-and-update.outputs.current_version }}
-        run: scripts/update-nethermind-version.sh "$CURRENT_VERSION" "$NEW_VERSION"
+          MANIFEST_ID: ${{ needs.check-and-update.outputs.manifest_id }}
+        run: |
+          case "$ACTION" in
+            upgrade) scripts/update-nethermind-version.sh upgrade "$NEW_VERSION" ;;
+            rebuild) scripts/update-nethermind-version.sh rebuild ;;
+            *) echo "::error::Unknown action '$ACTION'"; exit 1 ;;
+          esac
+
+          # The pin must name the archives the check job decided on. If upstream moved
+          # in between, stop here: the next run starts over from the new state.
+          if ! echo "$MANIFEST_ID  $PIN" | sha256sum --check -; then
+            echo "::error::Nethermind $NEW_VERSION changed upstream during this run. The next run starts over."
+            exit 1
+          fi
+
+          # Published versions are immutable: never build towards a tag that exists.
+          PLUGIN_VERSION=$(grep -oP '(?<=<Version>)[^<]+' src/Nethermind.EthereumClassic/Nethermind.EthereumClassic.csproj)
+          EXISTING_TAG=$(git ls-remote --tags origin "refs/tags/v$PLUGIN_VERSION")
+          if [ -n "$EXISTING_TAG" ]; then
+            echo "::error::Tag v$PLUGIN_VERSION already exists. Bump <Version> on main past the last release."
+            exit 1
+          fi
 
       - name: Refresh sync pivots
         env:
@@ -113,6 +109,22 @@ jobs:
         run: |
           scripts/update-sync-pivot.sh classic
           scripts/update-sync-pivot.sh mordor
+
+      - name: Upload version files
+        # Before the build, so the pull request job has them when the build fails.
+        uses: actions/upload-artifact@v7
+        with:
+          name: version-files
+          path: |
+            Directory.Packages.props
+            nethermind-release.sha256
+            src/Nethermind.EthereumClassic/Nethermind.EthereumClassic.csproj
+            configs/classic.json
+            configs/mordor.json
+
+      - name: Mark the update as prepared
+        id: prepared
+        run: echo "prepared=true" >> "$GITHUB_OUTPUT"
 
       - name: Restore dependencies
         run: dotnet restore
@@ -138,16 +150,7 @@ jobs:
             publish/Nethermind.EthereumClassic.dll
             chainspecs/
             configs/
-
-      - name: Upload version files
-        uses: actions/upload-artifact@v7
-        with:
-          name: version-files
-          path: |
-            Directory.Packages.props
-            src/Nethermind.EthereumClassic/Nethermind.EthereumClassic.csproj
-            configs/classic.json
-            configs/mordor.json
+            nethermind-release.sha256
 
   integration-test:
     needs: [check-and-update, build]
@@ -172,6 +175,18 @@ jobs:
             --repo ${{ env.NETHERMIND_REPO }} \
             --pattern "*-linux-x64.zip" \
             --output nethermind.zip
+
+          # Only the archive the pin names goes into a build.
+          EXPECTED=$(grep -E -- '-linux-x64\.zip$' "plugin/$PIN" | cut -d' ' -f1 || true)
+          if ! [[ $EXPECTED =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::$PIN does not name exactly one linux-x64 archive"
+            exit 1
+          fi
+          if ! echo "$EXPECTED  nethermind.zip" | sha256sum --check -; then
+            echo "::error::Nethermind $NETHERMIND_TAG changed upstream during this run. The next run starts over."
+            exit 1
+          fi
+
           unzip nethermind.zip -d nethermind
 
       - name: Inject plugin into Nethermind
@@ -192,170 +207,14 @@ jobs:
           name: nethermind-logs
           path: nethermind/nethermind-test-*.log
 
-  create-bundles:
-    needs: [check-and-update, build]
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        arch: [linux-arm64, linux-x64, macos-arm64, macos-x64, windows-arm64, windows-x64]
-
-    steps:
-      - name: Download plugin artifact
-        uses: actions/download-artifact@v8
-        with:
-          name: plugin
-          path: plugin
-
-      - name: Download Nethermind release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NETHERMIND_TAG: ${{ needs.check-and-update.outputs.new_version }}
-        run: |
-          PATTERN="*-${{ matrix.arch }}.zip"
-          echo "Downloading asset matching $PATTERN from ${{ env.NETHERMIND_REPO }} release $NETHERMIND_TAG"
-          gh release download "$NETHERMIND_TAG" \
-            --repo ${{ env.NETHERMIND_REPO }} \
-            --pattern "$PATTERN" \
-            --output nethermind.zip
-
-      - name: Extract and integrate plugin
-        run: |
-          unzip nethermind.zip -d nethermind
-
-          # Copy plugin DLL to plugins folder
-          cp plugin/publish/Nethermind.EthereumClassic.dll nethermind/plugins/
-
-          # Create chainspecs folder (doesn't exist in base Nethermind)
-          mkdir -p nethermind/chainspecs
-
-          # Copy chainspecs and configs from the plugin artifact
-          cp plugin/chainspecs/*.json nethermind/chainspecs/
-          mkdir -p nethermind/configs
-          cp plugin/configs/*.json nethermind/configs/
-
-      - name: Create bundle archive
-        env:
-          PLUGIN_VERSION: ${{ needs.check-and-update.outputs.plugin_version }}
-        run: |
-          cd nethermind
-          zip -r ../nethermind-etc-v${PLUGIN_VERSION}-${{ matrix.arch }}.zip .
-
-      - name: Upload bundle artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: bundle-${{ matrix.arch }}
-          path: nethermind-etc-v${{ needs.check-and-update.outputs.plugin_version }}-${{ matrix.arch }}.zip
-
-  # The version bump lands on main only once the plugin has built, passed its
-  # tests against the new Nethermind and been bundled. Pushing earlier would leave
-  # main on a version whose release never happened, and the failure PR below
-  # would carry an empty diff.
-  commit-version-bump:
-    needs: [check-and-update, integration-test, create-bundles]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Download version files
-        # The exact files the release was built from. Regenerating them here would
-        # pick a newer pivot than the one shipped in the bundles.
-        uses: actions/download-artifact@v8
-        with:
-          name: version-files
-
-      - name: Commit and push changes
-        env:
-          NEW_VERSION: ${{ needs.check-and-update.outputs.new_version }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add Directory.Packages.props src/Nethermind.EthereumClassic/Nethermind.EthereumClassic.csproj configs/classic.json configs/mordor.json
-          # On a `replace` rebuild the version doesn't change; only the pivots
-          # may, and there may be nothing to commit.
-          if git diff --cached --quiet; then
-            echo "No file changes to commit (release_action=${{ needs.check-and-update.outputs.release_action }})."
-          else
-            git commit -m "chore: update to Nethermind $NEW_VERSION"
-            git push
-          fi
-
-  release:
-    needs: [check-and-update, build, integration-test, create-bundles, commit-version-bump]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
-    steps:
-      - name: Download plugin artifact
-        uses: actions/download-artifact@v8
-        with:
-          name: plugin
-          path: plugin
-
-      - name: Download all bundle artifacts
-        uses: actions/download-artifact@v8
-        with:
-          pattern: bundle-*
-          path: bundles
-          merge-multiple: true
-
-      - name: Create plugin-only archive
-        env:
-          PLUGIN_VERSION: ${{ needs.check-and-update.outputs.plugin_version }}
-        run: |
-          mkdir -p release
-          cp plugin/publish/Nethermind.EthereumClassic.dll release/
-          cp -r plugin/chainspecs plugin/configs release/
-          cd release && zip -r ../nethermind-etc-plugin-v${PLUGIN_VERSION}.zip .
-
-      - name: Generate checksums
-        env:
-          PLUGIN_VERSION: ${{ needs.check-and-update.outputs.plugin_version }}
-        run: |
-          sha256sum nethermind-etc-plugin-v${PLUGIN_VERSION}.zip > SHA256SUMS
-          sha256sum bundles/*.zip >> SHA256SUMS
-          cat SHA256SUMS
-
-      - name: Delete previous release before replacing
-        if: needs.check-and-update.outputs.release_action == 'replace'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PLUGIN_VERSION: ${{ needs.check-and-update.outputs.plugin_version }}
-        run: |
-          # Replacing v${PLUGIN_VERSION} because upstream re-published the same Nethermind
-          # version with a new commit. Delete release + tag so the next step can recreate.
-          gh release delete "v${PLUGIN_VERSION}" --yes --cleanup-tag
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
-        env:
-          NEW_VERSION: ${{ needs.check-and-update.outputs.new_version }}
-          NETHERMIND_SHA: ${{ needs.check-and-update.outputs.nethermind_sha }}
-        with:
-          tag_name: v${{ needs.check-and-update.outputs.plugin_version }}
-          name: v${{ needs.check-and-update.outputs.plugin_version }}
-          files: |
-            nethermind-etc-plugin-v${{ needs.check-and-update.outputs.plugin_version }}.zip
-            bundles/*.zip
-            SHA256SUMS
-          body: |
-            Automatic update to Nethermind ${{ needs.check-and-update.outputs.new_version }}.
-
-            Built from Nethermind ${{ needs.check-and-update.outputs.new_version }} @ ${{ needs.check-and-update.outputs.nethermind_sha }}
-
-            [Nethermind ${{ needs.check-and-update.outputs.new_version }} Release Notes](https://github.com/NethermindEth/nethermind/releases/tag/${{ needs.check-and-update.outputs.new_version }})
-          draft: false
-          prerelease: true
-
-  create-pr-on-failure:
-    needs: [check-and-update, build, integration-test, create-bundles, commit-version-bump, release]
-    # Only on a real upgrade. A `replace` rebuild has no version diff, so a PR
-    # would be empty — if one fails, the workflow logs are the right place to look.
-    if: failure() && needs.check-and-update.outputs.release_action == 'upgrade'
+  # Hands every update to the maintainer as a pull request, whether or not it built.
+  # This workflow never pushes to main, tags or publishes: merging the pull request
+  # is the approval, and release-on-merge.yml tags and releases it.
+  open-pr:
+    needs: [check-and-update, build, integration-test]
+    if: >-
+      ${{ !cancelled() && !inputs.dry_run && !inputs.simulate_republish
+          && needs.build.outputs.prepared == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -365,79 +224,105 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Update version files
-        env:
-          NEW_VERSION: ${{ needs.check-and-update.outputs.new_version }}
-          CURRENT_VERSION: ${{ needs.check-and-update.outputs.current_version }}
-        run: scripts/update-nethermind-version.sh "$CURRENT_VERSION" "$NEW_VERSION"
-
-      - name: Refresh sync pivots
-        env:
-          CLASSIC_PIVOT_RPC_URL: ${{ secrets.CLASSIC_PIVOT_RPC_URL }}
-          MORDOR_PIVOT_RPC_URL: ${{ secrets.MORDOR_PIVOT_RPC_URL }}
-        run: |
-          scripts/update-sync-pivot.sh classic
-          scripts/update-sync-pivot.sh mordor
+      - name: Download version files
+        # The files the build job generated and tested, not a second take on them.
+        uses: actions/download-artifact@v8
+        with:
+          name: version-files
 
       - name: Create PR branch and push
         env:
+          ACTION: ${{ needs.check-and-update.outputs.action }}
+          BRANCH_NAME: ${{ needs.check-and-update.outputs.branch }}
           NEW_VERSION: ${{ needs.check-and-update.outputs.new_version }}
         run: |
-          BRANCH_NAME="auto-update/nethermind-${NEW_VERSION}"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          # The check job skips versions whose branch already exists, so this creates it.
+          # The check job skips updates whose branch already exists, so this creates it.
           # A plain push fails instead of overwriting if one appeared in the meantime.
           git checkout -b "$BRANCH_NAME"
-          git add Directory.Packages.props src/Nethermind.EthereumClassic/Nethermind.EthereumClassic.csproj configs/classic.json configs/mordor.json
-          git commit -m "chore: update to Nethermind $NEW_VERSION"
+          git add Directory.Packages.props "$PIN" src/Nethermind.EthereumClassic/Nethermind.EthereumClassic.csproj configs/classic.json configs/mordor.json
+          if [ "$ACTION" = rebuild ]; then
+            git commit -m "chore: rebuild for re-published Nethermind $NEW_VERSION"
+          else
+            git commit -m "chore: update to Nethermind $NEW_VERSION"
+          fi
           git push -u origin "$BRANCH_NAME"
 
       - name: Create Pull Request
         env:
           GH_TOKEN: ${{ github.token }}
+          ACTION: ${{ needs.check-and-update.outputs.action }}
+          BRANCH_NAME: ${{ needs.check-and-update.outputs.branch }}
           NEW_VERSION: ${{ needs.check-and-update.outputs.new_version }}
           CURRENT_VERSION: ${{ needs.check-and-update.outputs.current_version }}
+          NETHERMIND_SHA: ${{ needs.check-and-update.outputs.nethermind_sha }}
+          VALIDATED: ${{ needs.build.result == 'success' && needs.integration-test.result == 'success' }}
+          SIMULATED: ${{ inputs.simulate_republish }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          BRANCH_NAME="auto-update/nethermind-${NEW_VERSION}"
-          # Skip PR creation if one already exists for this branch
-          EXISTING_PR=$(gh pr list --head "$BRANCH_NAME" --json number --jq '.[0].number')
-          if [ -n "$EXISTING_PR" ]; then
-            echo "PR #$EXISTING_PR already exists for $BRANCH_NAME, skipping creation"
-            exit 0
-          fi
-          gh pr create \
-            --title "[Auto-Update] Nethermind $NEW_VERSION - Build Failed" \
-            --body "$(cat <<EOF
-          ## Auto-Update: Nethermind $NEW_VERSION
+          PLUGIN_VERSION=$(grep -oP '(?<=<Version>)[^<]+' src/Nethermind.EthereumClassic/Nethermind.EthereumClassic.csproj)
+          if [ "$ACTION" = rebuild ]; then
+            if [ "$VALIDATED" = true ]; then
+              TITLE="Rebuild for re-published Nethermind $NEW_VERSION"
+              LABELS="auto-update"
+              RESULT="passed"
+            else
+              TITLE="Rebuild for re-published Nethermind $NEW_VERSION - Build Failed"
+              LABELS="auto-update,needs-attention"
+              RESULT="**failed**"
+            fi
+            if [ "$SIMULATED" = true ]; then
+              TITLE="[Simulated] $TITLE"
+            fi
+            cat > pr-body.md <<EOF
+          Nethermind \`$NEW_VERSION\` was re-published upstream: its release archives changed (now built from \`$NETHERMIND_SHA\`), so the bundles of the current release no longer carry what upstream ships.
 
-          ### Build/Test Failed
+          - \`$PIN\`: pin the re-published archives
+          - \`Nethermind.EthereumClassic.csproj\`: Version → $PLUGIN_VERSION
+          - \`configs/\`: refresh the sync pivots
 
-          This automatic update encountered issues while trying to update
-          from Nethermind \`$CURRENT_VERSION\` to \`$NEW_VERSION\`.
+          Build, unit tests and integration test against the re-published linux-x64 archive: $RESULT ([workflow run]($RUN_URL)).
 
-          ### Error Details
-
-          See the [workflow run logs]($RUN_URL) for detailed error information.
-
-          ### Changes made
-
-          - \`Directory.Packages.props\`: Nethermind.ReferenceAssemblies → $NEW_VERSION,
-            plus any shared dependency realigned to what Nethermind $NEW_VERSION was built
-            against (see the diff)
-          - \`Nethermind.EthereumClassic.csproj\`: Version → $NEW_VERSION.0
-
-          ### Next steps
-
-          1. Review changes in Nethermind $NEW_VERSION
-          2. Fix incompatibilities
-          3. Merge this PR
-          4. Run release manually
+          Merging releases it: CI tags the merge commit \`v$PLUGIN_VERSION\` and publishes the release.
 
           [Nethermind $NEW_VERSION Release Notes](https://github.com/NethermindEth/nethermind/releases/tag/$NEW_VERSION)
           EOF
-          )" \
+          else
+            if [ "$VALIDATED" = true ]; then
+              TITLE="Update to Nethermind $NEW_VERSION"
+              LABELS="auto-update"
+              RESULT="passed"
+            else
+              TITLE="Update to Nethermind $NEW_VERSION - Build Failed"
+              LABELS="auto-update,needs-attention"
+              RESULT="**failed**"
+            fi
+            cat > pr-body.md <<EOF
+          Update from Nethermind \`$CURRENT_VERSION\` to \`$NEW_VERSION\`.
+
+          - \`Directory.Packages.props\`: Nethermind.ReferenceAssemblies → $NEW_VERSION, plus any shared dependency realigned to what Nethermind $NEW_VERSION was built against (see the diff)
+          - \`Nethermind.EthereumClassic.csproj\`: Version → $PLUGIN_VERSION
+          - \`$PIN\`: the Nethermind $NEW_VERSION archives the bundles are built from
+          - \`configs/\`: refresh the sync pivots
+
+          Build, unit tests and integration test against Nethermind $NEW_VERSION linux-x64: $RESULT ([workflow run]($RUN_URL)).
+
+          Before merging, review the upstream changes that affect what we ship (platforms, packaging, CLI). Merging releases it: CI tags the merge commit \`v$PLUGIN_VERSION\` and publishes the release.
+
+          [Nethermind $NEW_VERSION Release Notes](https://github.com/NethermindEth/nethermind/releases/tag/$NEW_VERSION)
+          EOF
+          fi
+          gh pr create \
+            --title "$TITLE" \
+            --body-file pr-body.md \
             --assignee "diega" \
-            --label "auto-update,needs-attention" \
-            --base main
+            --label "$LABELS" \
+            --head "$BRANCH_NAME" \
+            --base main \
+            || {
+              # The branch is what marks an update as proposed. Without a PR, remove it
+              # so the next run proposes the update again.
+              git push origin --delete "$BRANCH_NAME"
+              exit 1
+            }
