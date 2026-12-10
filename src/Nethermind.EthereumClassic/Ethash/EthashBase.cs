@@ -138,6 +138,12 @@ public static class EthashBase
 
     public static bool IsLessOrEqualThanTarget(ReadOnlySpan<byte> result, in UInt256 difficulty)
     {
+        // A zero difficulty has no target. A peer can send such a header; rejecting it beats a DivideByZeroException.
+        if (difficulty.IsZero)
+        {
+            return false;
+        }
+
         UInt256 resultAsInteger = new(result, true);
         BigInteger target = BigInteger.Divide(TwoTo256, (BigInteger)difficulty);
         return (BigInteger)resultAsInteger <= target;
