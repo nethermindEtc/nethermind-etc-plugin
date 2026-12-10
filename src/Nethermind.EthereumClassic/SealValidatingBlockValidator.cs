@@ -12,19 +12,19 @@ using Nethermind.TxPool;
 namespace Nethermind.EthereumClassic;
 
 /// <summary>
-/// A <see cref="BlockValidator"/> that additionally re-verifies the Etchash proof-of-work seal of every
-/// block it validates. The normal processing path (full sync, the Era1 importer, and the fast-blocks bodies
-/// download) only runs the cheap <c>ISealValidator.ValidateParams</c> (difficulty/timestamp) via
-/// <c>HeaderValidator</c>; the expensive <c>ValidateSeal</c> PoW check is called only by the gossip/sync-server
-/// path, so an Era import re-executes state but trusts the seal. Registered as <see cref="IBlockValidator"/>
-/// only when <c>EtcValidation.ForceSealCheck</c> is set, turning the Era import into a full independent
-/// re-validation (state + PoW) — at the cost of building the Etchash DAG.
+/// A <see cref="BlockValidator"/> that also verifies the Etchash proof-of-work seal of every block whose body it
+/// validates. Headers synced from peers, gossiped blocks and uncles are always verified (see
+/// <see cref="EtchashSealValidator"/> and <see cref="EtcHeaderValidator"/>), but blocks imported from Era1 archives
+/// and bodies downloaded below the sync pivot never go through header sync with a peer, so their seals are
+/// trusted. Registered as <see cref="IBlockValidator"/> only when <c>EtcValidation.ForceSealCheck</c> is set,
+/// turning an Era import into a full independent re-validation (state + PoW).
 /// </summary>
 /// <remarks>
 /// <see cref="ValidateBodyAgainstHeader(BlockHeader, BlockBody, out string?)"/> is called by every block/body
 /// intake path — the Era1 importer, the full-sync <c>BlockDownloader</c>, and the fast-blocks
 /// <c>BodiesSyncFeed</c> — so enabling this also forces full PoW verification on every body downloaded during a
-/// fast/snap sync, not only during Era import.
+/// fast/snap sync, not only during Era import. Blocks that were already verified in header sync hit the seal
+/// validator's cache.
 /// </remarks>
 public class SealValidatingBlockValidator(
     ITxValidator? txValidator,
@@ -40,7 +40,7 @@ public class SealValidatingBlockValidator(
 
     // ValidateBodyAgainstHeader is the per-block validator call each intake path makes before queueing a block
     // to the processor (Era1 importer, full-sync BlockDownloader, and fast-blocks BodiesSyncFeed), so it is the
-    // reliable hook. force: true makes EthashSealValidator check EVERY block (it otherwise samples ~1 in 1024).
+    // reliable hook.
     public override bool ValidateBodyAgainstHeader(BlockHeader header, BlockBody toBeValidated, out string? error)
     {
         if (!_sealValidator.ValidateSeal(header, force: true))
