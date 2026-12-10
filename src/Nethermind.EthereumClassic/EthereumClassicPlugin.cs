@@ -131,14 +131,23 @@ public class EthereumClassicModule(
             .As<IRewardCalculator>()
             .SingleInstance();
 
-        // Register ISealValidator (previously provided by EthashPlugin)
-        builder.Register(ctx => new EthashSealValidator(
-                ctx.Resolve<ILogManager>(),
-                ctx.Resolve<IDifficultyCalculator>(),
-                ctx.Resolve<ICryptoRandom>(),
-                ctx.Resolve<IEthash>(),
-                ctx.Resolve<ITimestamper>()))
+        // Register ISealValidator (previously provided by EthashPlugin), verifying every header it is asked
+        // about instead of sampling
+        builder.Register(ctx => new EtchashSealValidator(
+                new EthashSealValidator(
+                    ctx.Resolve<ILogManager>(),
+                    ctx.Resolve<IDifficultyCalculator>(),
+                    ctx.Resolve<ICryptoRandom>(),
+                    ctx.Resolve<IEthash>(),
+                    ctx.Resolve<ITimestamper>()),
+                ctx.Resolve<ILogManager>()))
             .As<ISealValidator>()
+            .SingleInstance();
+
+        // Override the core's IHeaderValidator: verifies uncle seals and rejects a base fee before EIP-1559.
+        // BlockValidator, UnclesValidator and SealValidatingBlockValidator take IHeaderValidator, so they use it.
+        builder.RegisterType<EtcHeaderValidator>()
+            .As<IHeaderValidator>()
             .SingleInstance();
 
         // Block production. Since Nethermind 1.39.0 the block producer is wired via
@@ -149,11 +158,9 @@ public class EthereumClassicModule(
             .As<IBlockProducerRunnerFactory>()
             .SingleInstance();
 
-        // Opt-in full re-validation: re-verify the PoW seal of every processed block. The core registers
-        // IBlockValidator -> BlockValidator, whose intake path (full sync, the Era1 importer, and the
-        // fast-blocks bodies download) never calls ISealValidator.ValidateSeal. This overrides it with a
-        // subclass that does. Plugin modules load after core, so this registration wins — same mechanism as the
-        // ISealValidator override above.
+        // Opt-in full re-validation: also verify the PoW seal of blocks that never go through header sync with a
+        // peer (Era1 import, fast-sync bodies below the pivot). The core registers IBlockValidator -> BlockValidator;
+        // plugin modules load after core, so this registration wins — same mechanism as the overrides above.
         if (forceSealCheck)
         {
             builder.Register(ctx => new SealValidatingBlockValidator(

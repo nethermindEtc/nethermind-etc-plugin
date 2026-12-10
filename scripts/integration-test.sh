@@ -15,7 +15,7 @@ NETHERMIND_PID=""
 NETHERMIND_LOG=""
 PASSED=0
 FAILED=0
-TOTAL=14
+TOTAL=16
 
 stop_node() {
     if [ -n "$NETHERMIND_PID" ] && kill -0 "$NETHERMIND_PID" 2>/dev/null; then
@@ -25,7 +25,19 @@ stop_node() {
     fi
     NETHERMIND_PID=""
 }
-trap stop_node EXIT
+
+# The second node of the sync phase, alongside the one start_node runs
+PEER_PID=""
+
+stop_peer() {
+    if [ -n "$PEER_PID" ] && kill -0 "$PEER_PID" 2>/dev/null; then
+        echo "Stopping the syncing node (PID $PEER_PID)..."
+        kill "$PEER_PID" 2>/dev/null || true
+        wait "$PEER_PID" 2>/dev/null || true
+    fi
+    PEER_PID=""
+}
+trap 'stop_peer; stop_node' EXIT
 
 rpc_call() {
     local method="$1"
@@ -316,13 +328,81 @@ fi
 stop_node
 
 # ===========================================================================
+# Sync: a second node syncs the chain from a mining node over devp2p. Forward
+# sync runs every header through the plugin's seal and header validators.
+# ===========================================================================
+SOURCE_P2P_PORT=30311
+PEER_P2P_PORT=30312
+PEER_RPC_URL="http://127.0.0.1:8546"
+PEER_LOG="$NETHERMIND_DIR/nethermind-test-sync-peer.log"
+SYNC_BLOCKS=8
+SYNC_TIMEOUT=90
+P2P_ARGS=(--Network.MaxActivePeers 10 --Network.ExternalIp 127.0.0.1 --Network.LocalIp 127.0.0.1)
+
+start_node "sync-source" "${P2P_ARGS[@]}" \
+    --Network.P2PPort "$SOURCE_P2P_PORT" --Network.DiscoveryPort "$SOURCE_P2P_PORT" \
+    --JsonRpc.EnabledModules "[Eth,Net,Web3,Evm,Admin]"
+
+for _ in $(seq "$SYNC_BLOCKS"); do
+    mine_and_wait > /dev/null || break
+done
+SOURCE_HEAD=$(rpc_call "eth_blockNumber" | grep -o '"result":"[^"]*"' | cut -d'"' -f4)
+SOURCE_ENODE=$(rpc_call "admin_nodeInfo" | grep -o '"enode":"[^"]*"' | cut -d'"' -f4 | sed 's/?.*//')
+
+echo "Starting a second node that syncs from $SOURCE_ENODE (source head $SOURCE_HEAD)..."
+rm -rf "$NETHERMIND_DIR/data-sync-peer"
+"$NETHERMIND_BIN" --configs-dir "$NETHERMIND_DIR/configs" --config test-mining --datadir "$NETHERMIND_DIR/data-sync-peer" \
+    --Mining.Enabled false --EtcMining.Mode None --JsonRpc.Port 8546 "${P2P_ARGS[@]}" \
+    --Network.P2PPort "$PEER_P2P_PORT" --Network.DiscoveryPort "$PEER_P2P_PORT" \
+    --Network.StaticPeers "$SOURCE_ENODE" \
+    > "$PEER_LOG" 2>&1 &
+PEER_PID=$!
+
+# === Test 12: the second node reaches the same head ===
+echo ""
+echo "Test 12: A second node syncs the mined chain over devp2p"
+PEER_HEAD=""
+waited=0
+while [ "$waited" -lt "$SYNC_TIMEOUT" ]; do
+    PEER_HEAD=$(RPC_URL="$PEER_RPC_URL" rpc_call "eth_blockNumber" 2>/dev/null | grep -o '"result":"[^"]*"' | cut -d'"' -f4 || true)
+    [ "$PEER_HEAD" = "$SOURCE_HEAD" ] && break
+    kill -0 "$PEER_PID" 2>/dev/null || break
+    sleep 2
+    waited=$((waited + 2))
+done
+SOURCE_HASH=$(rpc_call "eth_getBlockByNumber" "[\"$SOURCE_HEAD\", false]" | grep -o '"hash":"[^"]*"' | head -1 | cut -d'"' -f4)
+PEER_HASH=$(RPC_URL="$PEER_RPC_URL" rpc_call "eth_getBlockByNumber" "[\"$SOURCE_HEAD\", false]" 2>/dev/null | grep -o '"hash":"[^"]*"' | head -1 | cut -d'"' -f4 || true)
+if [ -z "$SOURCE_HEAD" ] || [ "$SOURCE_HEAD" = "0x0" ]; then
+    fail "The source node did not mine any block"
+elif [ -n "$SOURCE_HASH" ] && [ "$PEER_HASH" = "$SOURCE_HASH" ]; then
+    pass "Second node reached block $SOURCE_HEAD with the same hash"
+else
+    fail "Second node head is '${PEER_HEAD}' (hash '${PEER_HASH}'), expected $SOURCE_HEAD ($SOURCE_HASH)"
+    echo "--- Last 30 lines of the syncing node's log ---"
+    tail -30 "$PEER_LOG" 2>/dev/null || true
+fi
+
+# === Test 13: the plugin's validators did the validation ===
+echo ""
+echo "Test 13: The syncing node uses the plugin's seal and header validators"
+if grep -q "Etchash seal validator verifies every header" "$PEER_LOG" \
+    && grep -q "ETC header validator verifies uncle proof-of-work" "$PEER_LOG"; then
+    pass "EtchashSealValidator and EtcHeaderValidator are in use"
+else
+    fail "The plugin's validators are not in the syncing node's log"
+fi
+
+stop_peer
+stop_node
+
+# ===========================================================================
 # MESS: the activation monitor starts when EtcMess.Enabled is set
 # ===========================================================================
 start_node "mess" --EtcMess.Enabled true
 
-# === Test 12: MESS monitor running ===
+# === Test 14: MESS monitor running ===
 echo ""
-echo "Test 12: MESS activation monitor starts with EtcMess.Enabled"
+echo "Test 14: MESS activation monitor starts with EtcMess.Enabled"
 # The monitor step is not ordered against JSON-RPC startup, so poll for it.
 MESS_STARTED=false
 for _ in $(seq 1 30); do
@@ -374,15 +454,15 @@ expect_startup_failure() {
     stop_node
 }
 
-# === Test 13: zero coinbase is rejected ===
+# === Test 15: zero coinbase is rejected ===
 echo ""
-echo "Test 13: EtcMining.Coinbase = 0x0 is rejected"
+echo "Test 15: EtcMining.Coinbase = 0x0 is rejected"
 expect_startup_failure "zero-coinbase" "EtcMining.Coinbase is required" \
     --EtcMining.Coinbase 0x0000000000000000000000000000000000000000
 
-# === Test 14: a leftover KeyStore.BlockAuthorAccount is rejected ===
+# === Test 16: a leftover KeyStore.BlockAuthorAccount is rejected ===
 echo ""
-echo "Test 14: KeyStore.BlockAuthorAccount is rejected"
+echo "Test 16: KeyStore.BlockAuthorAccount is rejected"
 expect_startup_failure "block-author" "KeyStore.BlockAuthorAccount is not used" \
     --KeyStore.BlockAuthorAccount 0x0000000000000000000000000000000000000002
 
