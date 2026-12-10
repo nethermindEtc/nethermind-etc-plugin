@@ -1,10 +1,30 @@
 name: Release
 
 on:
+  # Called by release-on-merge.yml once an auto-update pull request is merged and tagged.
+  workflow_call:
+    inputs:
+      plugin_ref:
+        description: 'Plugin ref to build: the v<version> tag of the merged update.'
+        type: string
+        required: true
+      # Declared so both triggers share one inputs context; the caller leaves them empty.
+      nethermind_repo:
+        type: string
+        required: false
+        default: ''
+      nethermind_version:
+        type: string
+        required: false
+        default: ''
+      prerelease:
+        type: boolean
+        required: false
+        default: false
   workflow_dispatch:
     inputs:
       plugin_ref:
-        description: 'Plugin ref to build (tag/branch/SHA). Empty = the workflow''s triggering ref (default: main).'
+        description: 'Plugin ref to build (tag/branch/SHA). Empty = the workflow''s triggering ref (default: main). Its version must not be published yet, and v<version> must be tagged at it.'
         required: false
         default: ''
       nethermind_repo:
@@ -15,16 +35,16 @@ on:
         description: 'Override upstream Nethermind release tag for the bundles (e.g. 1.36.2 or v1.36.2-etc). Empty = derive from Directory.Packages.props.'
         required: false
         default: ''
-      replace_existing:
-        description: 'If a release with this tag already exists, delete and recreate it.'
-        type: boolean
-        required: false
-        default: false
       prerelease:
         description: 'Publish as a pre-release. Uncheck to cut a stable release.'
         type: boolean
         required: false
         default: true
+
+defaults:
+  run:
+    # Named explicitly so every step runs under `bash -eo pipefail`.
+    shell: bash
 
 jobs:
   build:
@@ -58,6 +78,42 @@ jobs:
           echo "nethermind_tag=$NETHERMIND_TAG" >> $GITHUB_OUTPUT
           echo "Plugin version: $VERSION"
 
+      - name: Check the release can be cut
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if ! [[ $VERSION =~ ^[0-9]+(\.[0-9]+){3}$ ]]; then
+            echo "::error::Unexpected plugin version '$VERSION' in the csproj"
+            exit 1
+          fi
+
+          # Published releases are immutable. softprops/action-gh-release would update
+          # an existing one in place: new notes, new assets, `prerelease` reset.
+          PUBLISHED=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --paginate \
+            --jq ".[] | select(.tag_name == \"v${VERSION}\" and .draft == false) | .html_url")
+          if [ -n "$PUBLISHED" ]; then
+            echo "::error::v${VERSION} is already published ($PUBLISHED). Bump <Version> and cut a new release."
+            exit 1
+          fi
+
+          # The release is cut from an annotated tag the maintainer pushed at the commit
+          # being built. Without it softprops would create a lightweight tag at the head
+          # of the default branch, and tags are never moved afterwards.
+          if ! git fetch --quiet --no-tags origin "refs/tags/v${VERSION}:refs/tags/v${VERSION}"; then
+            echo "::error::No tag v${VERSION}. Push a signed v${VERSION} tag at the release commit first."
+            exit 1
+          fi
+          if [ "$(git cat-file -t "v${VERSION}")" != tag ]; then
+            echo "::error::v${VERSION} is a lightweight tag. Push a signed (annotated) tag."
+            exit 1
+          fi
+          TAGGED=$(git rev-parse "v${VERSION}^{commit}")
+          if [ "$TAGGED" != "$(git rev-parse HEAD)" ]; then
+            echo "::error::Tag v${VERSION} points at $TAGGED, not at the commit being built ($(git rev-parse HEAD))."
+            exit 1
+          fi
+
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
         with:
@@ -87,6 +143,7 @@ jobs:
             publish/Nethermind.EthereumClassic.dll
             chainspecs/
             configs/
+            nethermind-release.sha256
 
   create-bundles:
     needs: build
@@ -115,19 +172,50 @@ jobs:
           # diega/nethermind_etc fork. For 1.37.0+ both fixes are upstream, so the
           # default points at upstream and only historical rebuilds need the override.
           NETHERMIND_REPO: ${{ inputs.nethermind_repo || 'NethermindEth/nethermind' }}
+          OVERRIDE: ${{ inputs.nethermind_repo }}${{ inputs.nethermind_version }}
+          ARCH: ${{ matrix.arch }}
+          OPTIONAL: ${{ matrix.optional }}
         run: |
-          PATTERN="*-${{ matrix.arch }}.zip"
-          if [ "${{ matrix.optional }}" = "true" ] && ! gh release view "$NETHERMIND_TAG" --repo "$NETHERMIND_REPO" \
-              --json assets --jq '.assets[].name' | grep -q -- "-${{ matrix.arch }}.zip$"; then
-            echo "::notice::No ${{ matrix.arch }} build in $NETHERMIND_REPO release $NETHERMIND_TAG, skipping this bundle"
-            echo "available=false" >> "$GITHUB_OUTPUT"
-            exit 0
+          PATTERN="*-${ARCH}.zip"
+          PIN=plugin/nethermind-release.sha256
+          # Which archives exist: the pin when it applies, otherwise ask upstream.
+          # A failed lookup fails the job rather than passing for a missing archive.
+          if [ -z "$OVERRIDE" ] && [ -f "$PIN" ]; then
+            ASSETS=$(awk '{print $2}' "$PIN")
+          else
+            ASSETS=$(gh release view "$NETHERMIND_TAG" --repo "$NETHERMIND_REPO" --json assets --jq '.assets[].name')
+          fi
+          if ! grep -q -- "-${ARCH}\.zip$" <<<"$ASSETS"; then
+            if [ "$OPTIONAL" = "true" ]; then
+              echo "::notice::No ${ARCH} build in $NETHERMIND_REPO release $NETHERMIND_TAG, skipping this bundle"
+              echo "available=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::error::No ${ARCH} build in $NETHERMIND_REPO release $NETHERMIND_TAG"
+            exit 1
           fi
           echo "Downloading asset matching $PATTERN from $NETHERMIND_REPO release $NETHERMIND_TAG"
           gh release download "$NETHERMIND_TAG" \
             --repo "$NETHERMIND_REPO" \
             --pattern "$PATTERN" \
             --output nethermind.zip
+
+          # Only the archive the pin names goes into a bundle. Historical rebuilds have
+          # no pin (older refs) or bundle something else (overrides).
+          PIN=plugin/nethermind-release.sha256
+          if [ -n "$OVERRIDE" ] || [ ! -f "$PIN" ]; then
+            echo "::notice::Nethermind archive for ${ARCH} not checked against a pin"
+          else
+            EXPECTED=$(grep -E -- "-${ARCH}\.zip\$" "$PIN" | cut -d' ' -f1 || true)
+            if ! [[ $EXPECTED =~ ^[0-9a-f]{64}$ ]]; then
+              echo "::error::$PIN does not name exactly one ${ARCH} archive"
+              exit 1
+            fi
+            if ! echo "$EXPECTED  nethermind.zip" | sha256sum --check -; then
+              echo "::error::Nethermind $NETHERMIND_TAG was re-published after this commit pinned it. Run scripts/update-nethermind-version.sh rebuild (or merge the open auto-update PR) and release that revision."
+              exit 1
+            fi
+          fi
           echo "available=true" >> "$GITHUB_OUTPUT"
 
       - name: Extract and integrate plugin
@@ -171,9 +259,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
         with:
-          # Same ref as the build job. If `replace_existing` removes a tag, we
-          # want softprops/action-gh-release to recreate it pointing at this
-          # historical commit — not at main HEAD.
+          # Same ref as the build job, so the notes describe the commit that was built.
           ref: ${{ inputs.plugin_ref || github.ref }}
 
       - name: Download plugin artifact
@@ -202,17 +288,6 @@ jobs:
           sha256sum bundles/*.zip >> SHA256SUMS
           cat SHA256SUMS
 
-      - name: Delete previous release before replacing
-        if: inputs.replace_existing
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.build.outputs.version }}
-        run: |
-          # Keep the tag intact — annotated/signed tags are pre-created at the
-          # right commit and softprops will reuse them. `|| true` lets re-runs
-          # succeed when the release doesn't actually exist yet.
-          gh release delete "v${VERSION}" --yes || true
-
       - name: Compose release notes
         id: notes
         env:
@@ -225,16 +300,22 @@ jobs:
           # trigger commit (typically main HEAD), which on a historical rebuild
           # is not the commit the plugin was actually built from.
           PLUGIN_SHA=$(git rev-parse --short=8 HEAD)
-          NETHERMIND_SHA=$(gh api "repos/${NETHERMIND_REPO}/releases/tags/${NETHERMIND_TAG}" \
-            --jq '.target_commitish' | head -c 8)
+          # target_commitish is the commit upstream's release workflow ran on, unless the
+          # release was cut by hand: then it can be a branch name and the tag is the reference.
+          NETHERMIND_SHA=$(gh api "repos/${NETHERMIND_REPO}/releases/tags/${NETHERMIND_TAG}" --jq '.target_commitish')
+          if ! [[ $NETHERMIND_SHA =~ ^[0-9a-f]{40}$ ]]; then
+            NETHERMIND_SHA=$(gh api "repos/${NETHERMIND_REPO}/commits/tags/${NETHERMIND_TAG}" --jq '.sha')
+          fi
+          if ! [[ $NETHERMIND_SHA =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Cannot resolve ${NETHERMIND_REPO}@${NETHERMIND_TAG} to a commit"
+            exit 1
+          fi
           {
             echo "Built from plugin ref \`${PLUGIN_REF}\` (commit \`${PLUGIN_SHA}\`)."
             echo
             echo "Bundles include Nethermind from [\`${NETHERMIND_REPO}@${NETHERMIND_TAG}\`](https://github.com/${NETHERMIND_REPO}/releases/tag/${NETHERMIND_TAG})."
-            if [ -n "$NETHERMIND_SHA" ]; then
-              echo
-              echo "Built from Nethermind ${NETHERMIND_TAG} @ ${NETHERMIND_SHA}"
-            fi
+            echo
+            echo "Built from Nethermind ${NETHERMIND_TAG} @ ${NETHERMIND_SHA:0:8}"
           } > RELEASE_NOTES.md
           cat RELEASE_NOTES.md
 
