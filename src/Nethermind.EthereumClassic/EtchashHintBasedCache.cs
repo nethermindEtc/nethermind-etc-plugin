@@ -82,6 +82,30 @@ internal sealed class EtchashHintBasedCache(Func<EtchashCacheEpoch, IEthashDataS
     /// </summary>
     public IEthashDataSet? Get(EtchashCacheEpoch epoch) => GetTask(epoch)?.Result;
 
+    /// <summary>
+    /// Keeps <paramref name="epoch"/> cached until the lease is disposed, so a concurrent hint for another epoch
+    /// cannot evict it mid-use.
+    /// </summary>
+    public Lease Acquire(EtchashCacheEpoch epoch)
+    {
+        Task<IEthashDataSet> dataSetTask;
+        lock (_lock)
+        {
+            IncrementRef(epoch);
+            dataSetTask = _cachedSets[epoch.SeedEpoch];
+        }
+
+        return new Lease(this, epoch.SeedEpoch, dataSetTask);
+    }
+
+    private void Release(uint seedEpoch)
+    {
+        lock (_lock)
+        {
+            DecrementRef(seedEpoch);
+        }
+    }
+
     public void Dispose()
     {
         Task<IEthashDataSet>[] cachedSets;
@@ -195,6 +219,19 @@ internal sealed class EtchashHintBasedCache(Func<EtchashCacheEpoch, IEthashDataS
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
+    }
+
+    internal sealed class Lease(EtchashHintBasedCache cache, uint seedEpoch, Task<IEthashDataSet> dataSetTask) : IDisposable
+    {
+        private int _released;
+
+        public IEthashDataSet DataSet => dataSetTask.Result;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) == 0)
+                cache.Release(seedEpoch);
+        }
     }
 
     private readonly struct DataSetWithTime(DateTimeOffset timestamp, Task<IEthashDataSet> dataSet)

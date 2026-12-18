@@ -38,16 +38,11 @@ internal class Etchash : IEthash
     public bool Validate(BlockHeader header)
     {
         EtchashCacheEpoch cacheEpoch = _epochCalculator.GetCacheEpoch(header.Number);
-
-        if (!TryGetDataSet(cacheEpoch, header.Number, out var dataSet))
-        {
-            if (_logger.IsWarn) _logger.Warn($"Etchash cache miss for block {header.Number}, dagEpoch {cacheEpoch.DagEpoch}");
-            return false;
-        }
+        using EtchashHintBasedCache.Lease lease = AcquireDataSet(cacheEpoch, header.Number);
 
         ulong dataSize = EthashBase.GetDataSize(cacheEpoch.DagEpoch);
         var headerHash = Keccak.Compute(new HeaderDecoder().Encode(header, RlpBehaviors.ForSealing));
-        (_, ValueHash256 result, bool mixHashOk) = EthashBase.Hashimoto(dataSize, dataSet, headerHash, header.MixHash, header.Nonce);
+        (_, ValueHash256 result, bool mixHashOk) = EthashBase.Hashimoto(dataSize, lease.DataSet, headerHash, header.MixHash, header.Nonce);
         bool meetsTarget = EthashBase.IsValidPoWResult(mixHashOk, result.Bytes, header.Difficulty);
 
         if (!meetsTarget && _logger.IsWarn)
@@ -62,9 +57,9 @@ internal class Etchash : IEthash
     public (Hash256, ulong) Mine(BlockHeader header, ulong? startNonce, CancellationToken cancellationToken)
     {
         EtchashCacheEpoch cacheEpoch = _epochCalculator.GetCacheEpoch(header.Number);
+        using EtchashHintBasedCache.Lease lease = AcquireDataSet(cacheEpoch, header.Number);
+        IEthashDataSet dataSet = lease.DataSet;
 
-        TryGetDataSet(cacheEpoch, header.Number, out var dataSet);
-        dataSet ??= BuildCache(cacheEpoch);
         var headerHash = Keccak.Compute(new HeaderDecoder().Encode(header, RlpBehaviors.ForSealing));
         ulong nonce = startNonce ?? (ulong)Random.Shared.NextInt64();
         ulong dataSize = EthashBase.GetDataSize(cacheEpoch.DagEpoch);
@@ -79,25 +74,11 @@ internal class Etchash : IEthash
         }
     }
 
-    private bool TryGetDataSet(EtchashCacheEpoch cacheEpoch, ulong blockNumber, out IEthashDataSet dataSet)
+    // The hint keeps the most recently used epoch cached after the lease is released.
+    private EtchashHintBasedCache.Lease AcquireDataSet(EtchashCacheEpoch cacheEpoch, ulong blockNumber)
     {
-        IEthashDataSet? cached = _cache.Get(cacheEpoch);
-        if (cached is not null)
-        {
-            dataSet = cached;
-            return true;
-        }
-
         HintRange(Guid.Empty, blockNumber, blockNumber);
-        cached = _cache.Get(cacheEpoch);
-        if (cached is not null)
-        {
-            dataSet = cached;
-            return true;
-        }
-
-        dataSet = null!;
-        return false;
+        return _cache.Acquire(cacheEpoch);
     }
 
     private static IEthashDataSet BuildCache(EtchashCacheEpoch epoch) =>
