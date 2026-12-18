@@ -67,8 +67,7 @@
     "eip3855Transition": "0x97ee88",
     "eip3860Transition": "0x97ee88",
     "eip6049Transition": "0x97ee88",
-    "homesteadTransition": "0x0",
-    "eip3607Transition": null
+    "homesteadTransition": "0x0"
   },
   "genesis": {
     "seal": {

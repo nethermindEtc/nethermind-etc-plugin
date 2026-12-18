@@ -45,8 +45,7 @@
     "eip1884Transition": "0x0",
     "eip2028Transition": "0x0",
     "eip2200Transition": "0x0",
-    "homesteadTransition": "0x0",
-    "eip3607Transition": null
+    "homesteadTransition": "0x0"
   },
   "genesis": {
     "seal": {
