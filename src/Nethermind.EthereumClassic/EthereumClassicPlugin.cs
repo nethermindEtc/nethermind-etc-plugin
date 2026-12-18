@@ -132,13 +132,25 @@ public class EthereumClassicModule(
             .SingleInstance();
 
         // Register ISealValidator (previously provided by EthashPlugin)
-        builder.Register(ctx => new EthashSealValidator(
-                ctx.Resolve<ILogManager>(),
-                ctx.Resolve<IDifficultyCalculator>(),
-                ctx.Resolve<ICryptoRandom>(),
-                ctx.Resolve<IEthash>(),
-                ctx.Resolve<ITimestamper>()))
+        builder.Register(ctx => new EtchashSealValidator(
+                new EthashSealValidator(
+                    ctx.Resolve<ILogManager>(),
+                    ctx.Resolve<IDifficultyCalculator>(),
+                    ctx.Resolve<ICryptoRandom>(),
+                    ctx.Resolve<IEthash>(),
+                    ctx.Resolve<ITimestamper>()),
+                ctx.Resolve<ISpecProvider>(),
+                ctx.Resolve<ILogManager>()))
             .As<ISealValidator>()
+            .SingleInstance();
+
+        // Override the core's header and uncles validators
+        builder.RegisterType<EtcHeaderValidator>()
+            .As<IHeaderValidator>()
+            .SingleInstance();
+
+        builder.RegisterType<EtcUnclesValidator>()
+            .As<IUnclesValidator>()
             .SingleInstance();
 
         // Block production. Since Nethermind 1.39.0 the block producer is wired via
@@ -149,11 +161,8 @@ public class EthereumClassicModule(
             .As<IBlockProducerRunnerFactory>()
             .SingleInstance();
 
-        // Opt-in full re-validation: re-verify the PoW seal of every processed block. The core registers
-        // IBlockValidator -> BlockValidator, whose intake path (full sync, the Era1 importer, and the
-        // fast-blocks bodies download) never calls ISealValidator.ValidateSeal. This overrides it with a
-        // subclass that does. Plugin modules load after core, so this registration wins — same mechanism as the
-        // ISealValidator override above.
+        // Opt-in full re-validation of Era1 imports and bodies below the pivot. Plugin modules load after core,
+        // so this registration wins over the core's BlockValidator.
         if (forceSealCheck)
         {
             builder.Register(ctx => new SealValidatingBlockValidator(

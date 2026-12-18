@@ -200,4 +200,32 @@ public class EthashBaseTests
         result[31] = 0x01;
         return result;
     }
+
+    [Test]
+    public void IsLessOrEqualThanTarget_ZeroDifficulty_ReturnsFalse()
+    {
+        byte[] result = new byte[32];
+
+        EthashBase.IsLessOrEqualThanTarget(result, UInt256.Zero).Should().BeFalse();
+    }
+
+    [Test]
+    public void IsLessOrEqualThanTarget_ResultAtTarget_ReturnsTrue()
+    {
+        // 2^256 / 2 = 2^255, so 0x80 followed by zeros is exactly the target.
+        byte[] result = new byte[32];
+        result[0] = 0x80;
+
+        EthashBase.IsLessOrEqualThanTarget(result, (UInt256)2).Should().BeTrue();
+    }
+
+    [Test]
+    public void IsLessOrEqualThanTarget_ResultAboveTarget_ReturnsFalse()
+    {
+        byte[] result = new byte[32];
+        result[0] = 0x80;
+        result[31] = 0x01;
+
+        EthashBase.IsLessOrEqualThanTarget(result, (UInt256)2).Should().BeFalse();
+    }
 }

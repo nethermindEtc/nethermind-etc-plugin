@@ -55,6 +55,49 @@ public class EtchashHintBasedCacheTests
     }
 
     [Test]
+    public void Acquire_KeepsEpochWhileAnotherHintReplacesIt()
+    {
+        EtchashHintBasedCache cache = new(_ => new TestDataSet());
+        EtchashCacheEpoch first = new(DagEpoch: 195, SeedEpoch: 390);
+        EtchashCacheEpoch second = new(DagEpoch: 196, SeedEpoch: 392);
+
+        // Two validations sharing Guid.Empty: the second one's hint releases the first epoch.
+        cache.Hint(Guid.Empty, [first]);
+        using (EtchashHintBasedCache.Lease lease = cache.Acquire(first))
+        {
+            cache.Hint(Guid.Empty, [second]);
+
+            cache.Get(first).Should().NotBeNull();
+            lease.DataSet.Should().BeSameAs(cache.Get(first));
+        }
+
+        cache.Get(first).Should().BeNull();
+        cache.Get(second).Should().NotBeNull();
+    }
+
+    [Test]
+    public void Acquire_BuildsAnUnhintedEpochAndReleasesItOnDispose()
+    {
+        int builds = 0;
+        EtchashHintBasedCache cache = new(_ =>
+        {
+            builds++;
+            return new TestDataSet();
+        });
+        EtchashCacheEpoch epoch = new(DagEpoch: 195, SeedEpoch: 390);
+
+        EtchashHintBasedCache.Lease lease = cache.Acquire(epoch);
+        lease.DataSet.Should().NotBeNull();
+        cache.CachedEpochsCount.Should().Be(1);
+
+        lease.Dispose();
+        lease.Dispose();
+
+        cache.CachedEpochsCount.Should().Be(0);
+        builds.Should().Be(1);
+    }
+
+    [Test]
     public void Hint_RejectsOverlyWideRanges()
     {
         EtchashHintBasedCache cache = new(_ => new TestDataSet());
