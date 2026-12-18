@@ -329,7 +329,7 @@ stop_node
 
 # ===========================================================================
 # Sync: a second node syncs the chain from a mining node over devp2p. Forward
-# sync runs every header through the plugin's seal validator.
+# sync runs every header through the plugin's seal and header validators.
 # ===========================================================================
 SOURCE_P2P_PORT=30311
 PEER_P2P_PORT=30312
@@ -388,13 +388,14 @@ else
     tail -30 "$PEER_LOG" 2>/dev/null || true
 fi
 
-# === Test 13: the plugin's seal validator is the one resolved (not that it rejects anything) ===
+# === Test 13: the plugin's validators are the ones resolved (not that they reject anything) ===
 echo ""
-echo "Test 13: The syncing node uses the plugin's seal validator"
-if grep -q "Etchash seal validator verifies every header" "$PEER_LOG"; then
-    pass "EtchashSealValidator is in use"
+echo "Test 13: The syncing node uses the plugin's seal and header validators"
+if grep -q "Etchash seal validator verifies every header" "$PEER_LOG" \
+    && grep -q "ETC header validator rejects a base fee" "$PEER_LOG"; then
+    pass "EtchashSealValidator and EtcHeaderValidator are in use"
 else
-    fail "The plugin's seal validator is not in the syncing node's log"
+    fail "The plugin's validators are not in the syncing node's log"
 fi
 
 stop_peer

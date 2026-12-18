@@ -139,8 +139,14 @@ public class EthereumClassicModule(
                     ctx.Resolve<ICryptoRandom>(),
                     ctx.Resolve<IEthash>(),
                     ctx.Resolve<ITimestamper>()),
+                ctx.Resolve<ISpecProvider>(),
                 ctx.Resolve<ILogManager>()))
             .As<ISealValidator>()
+            .SingleInstance();
+
+        // Override the core's header validator
+        builder.RegisterType<EtcHeaderValidator>()
+            .As<IHeaderValidator>()
             .SingleInstance();
 
         // Block production. Since Nethermind 1.39.0 the block producer is wired via
