@@ -390,10 +390,11 @@ fi
 
 # === Test 13: the plugin's validators are the ones resolved (not that they reject anything) ===
 echo ""
-echo "Test 13: The syncing node uses the plugin's seal and header validators"
+echo "Test 13: The syncing node uses the plugin's seal, header and uncles validators"
 if grep -q "Etchash seal validator verifies every header" "$PEER_LOG" \
-    && grep -q "ETC header validator rejects a base fee" "$PEER_LOG"; then
-    pass "EtchashSealValidator and EtcHeaderValidator are in use"
+    && grep -q "ETC header validator rejects a base fee" "$PEER_LOG" \
+    && grep -q "ETC uncles validator verifies uncle proof-of-work" "$PEER_LOG"; then
+    pass "EtchashSealValidator, EtcHeaderValidator and EtcUnclesValidator are in use"
 else
     fail "The plugin's validators are not in the syncing node's log"
 fi

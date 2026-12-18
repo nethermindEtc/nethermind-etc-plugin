@@ -144,9 +144,13 @@ public class EthereumClassicModule(
             .As<ISealValidator>()
             .SingleInstance();
 
-        // Override the core's header validator
+        // Override the core's header and uncles validators
         builder.RegisterType<EtcHeaderValidator>()
             .As<IHeaderValidator>()
+            .SingleInstance();
+
+        builder.RegisterType<EtcUnclesValidator>()
+            .As<IUnclesValidator>()
             .SingleInstance();
 
         // Block production. Since Nethermind 1.39.0 the block producer is wired via

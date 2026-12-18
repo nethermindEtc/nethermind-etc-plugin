@@ -13,13 +13,14 @@ using Nethermind.TxPool;
 namespace Nethermind.EthereumClassic;
 
 /// <summary>
-/// A <see cref="BlockValidator"/> that also verifies the Etchash proof-of-work seal of every block it validates.
-/// Registered as <see cref="IBlockValidator"/> only when <c>EtcValidation.ForceSealCheck</c> is set, turning an
-/// Era1 import into a full independent re-validation (state + PoW).
+/// A <see cref="BlockValidator"/> that also verifies the Etchash proof-of-work seal of every block it validates,
+/// and the seals of its uncles where nothing else does. Registered as <see cref="IBlockValidator"/> only when
+/// <c>EtcValidation.ForceSealCheck</c> is set, turning an Era1 import into a full independent re-validation
+/// (state + PoW).
 /// </summary>
 /// <remarks>
 /// Without it, an Era1 import never checks a block's own seal (<c>ValidateSuggestedBlock</c>), and bodies below
-/// the sync pivot are trusted because their headers chain back to the pivot (<c>ValidateBodyAgainstHeader</c>).
+/// the sync pivot never have their uncles validated (<c>ValidateBodyAgainstHeader</c>).
 /// </remarks>
 public class SealValidatingBlockValidator(
     ITxValidator? txValidator,
@@ -30,6 +31,10 @@ public class SealValidatingBlockValidator(
     ILogManager? logManager)
     : BlockValidator(txValidator, headerValidator, unclesValidator, specProvider, logManager), IBlockValidator
 {
+    // How far below its block an uncle may be (yellow paper; UnclesValidator's RelationshipLevel).
+    private const int MaxUncleDepth = 6;
+    private const int MaxUncles = 2;
+
     private readonly ISealValidator _sealValidator = sealValidator ?? throw new ArgumentNullException(nameof(sealValidator));
     private readonly ILogger _logger = logManager?.GetClassLogger<SealValidatingBlockValidator>() ?? throw new ArgumentNullException(nameof(logManager));
 
@@ -46,12 +51,38 @@ public class SealValidatingBlockValidator(
 
     public override bool ValidateBodyAgainstHeader(BlockHeader header, BlockBody toBeValidated, out string? error)
     {
-        if (!ValidateSeal(header, out error))
+        if (!ValidateSeal(header, out error) || !base.ValidateBodyAgainstHeader(header, toBeValidated, out error))
         {
             return false;
         }
 
-        return base.ValidateBodyAgainstHeader(header, toBeValidated, out error);
+        // The header's difficulty is unchecked here, so its seal may be cheap: bound the uncles before hashing
+        // them, so a peer cannot make the node build the cache of an epoch of its choosing.
+        if (toBeValidated.Uncles.Length > MaxUncles)
+        {
+            error = $"Block {header.Number} ({header.Hash}) has {toBeValidated.Uncles.Length} uncles";
+            if (_logger.IsWarn) _logger.Warn(error);
+            return false;
+        }
+
+        foreach (BlockHeader uncle in toBeValidated.Uncles)
+        {
+            if (uncle.Number >= header.Number || uncle.Number + MaxUncleDepth < header.Number)
+            {
+                error = $"Uncle {uncle.Hash} of block {header.Number} ({header.Hash}) is at number {uncle.Number}";
+                if (_logger.IsWarn) _logger.Warn(error);
+                return false;
+            }
+
+            if (!_sealValidator.ValidateSeal(uncle, force: true))
+            {
+                error = $"Invalid proof-of-work seal for uncle {uncle.Hash} of block {header.Number} ({header.Hash})";
+                if (_logger.IsWarn) _logger.Warn(error);
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private bool ValidateSeal(BlockHeader header, [NotNullWhen(false)] out string? error)
