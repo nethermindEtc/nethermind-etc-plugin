@@ -132,12 +132,14 @@ public class EthereumClassicModule(
             .SingleInstance();
 
         // Register ISealValidator (previously provided by EthashPlugin)
-        builder.Register(ctx => new EthashSealValidator(
-                ctx.Resolve<ILogManager>(),
-                ctx.Resolve<IDifficultyCalculator>(),
-                ctx.Resolve<ICryptoRandom>(),
-                ctx.Resolve<IEthash>(),
-                ctx.Resolve<ITimestamper>()))
+        builder.Register(ctx => new EtchashSealValidator(
+                new EthashSealValidator(
+                    ctx.Resolve<ILogManager>(),
+                    ctx.Resolve<IDifficultyCalculator>(),
+                    ctx.Resolve<ICryptoRandom>(),
+                    ctx.Resolve<IEthash>(),
+                    ctx.Resolve<ITimestamper>()),
+                ctx.Resolve<ILogManager>()))
             .As<ISealValidator>()
             .SingleInstance();
 
