@@ -157,11 +157,8 @@ public class EthereumClassicModule(
             .As<IBlockProducerRunnerFactory>()
             .SingleInstance();
 
-        // Opt-in full re-validation: re-verify the PoW seal of every processed block. The core registers
-        // IBlockValidator -> BlockValidator, whose intake path (full sync, the Era1 importer, and the
-        // fast-blocks bodies download) never calls ISealValidator.ValidateSeal. This overrides it with a
-        // subclass that does. Plugin modules load after core, so this registration wins — same mechanism as the
-        // ISealValidator override above.
+        // Opt-in full re-validation of Era1 imports and bodies below the pivot. Plugin modules load after core,
+        // so this registration wins over the core's BlockValidator.
         if (forceSealCheck)
         {
             builder.Register(ctx => new SealValidatingBlockValidator(

@@ -8,13 +8,14 @@ namespace Nethermind.EthereumClassic.Config;
 public interface IEtcValidationConfig : IConfig
 {
     [ConfigItem(
-        Description = "Re-verify the Etchash proof-of-work seal of every block on the intake path. By default " +
-                      "full sync and the Era1 importer re-execute transactions and validate state/receipts " +
-                      "roots but never check the PoW seal — so an Era import trusts the seal. Enable this to " +
-                      "turn processing into a full independent re-validation (state + PoW), e.g. for consensus " +
-                      "replay. Significantly slower: it builds the Etchash DAG and hashes every header. Note " +
-                      "this also forces a full PoW check on every body downloaded during a fast/snap sync, " +
-                      "which makes that sync mode dramatically slower.",
+        Description = "Also verify the Etchash proof-of-work seals of blocks that do not come from header sync " +
+                      "with a peer: the blocks a processing Era1 import validates, and the bodies downloaded below " +
+                      "the sync pivot during a fast/snap sync, which are trusted because their headers chain back to " +
+                      "the configured Sync.PivotHash. Blocks synced from peers above the pivot and gossiped blocks " +
+                      "always have their seal verified. Blocks an Era1 import inserts without processing are not " +
+                      "covered. Enable this for a fully independent re-validation (state + PoW), e.g. a consensus " +
+                      "replay from Era1 files. Slower: it hashes every such header, which makes the bodies phase of " +
+                      "a fast/snap sync dramatically slower.",
         DefaultValue = "false")]
     bool ForceSealCheck { get; set; }
 }
