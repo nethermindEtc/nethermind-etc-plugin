@@ -23,12 +23,12 @@ public static class EtcNode
     /// Nethermind's modules, then the plugin's, so its registrations win as they do in production. Only the
     /// proof-of-work is skipped.
     /// </summary>
-    public static IContainer Build(ChainSpec chainSpec)
+    public static IContainer Build(ChainSpec chainSpec, Action<ContainerBuilder>? configure = null)
     {
         IModule plugin = new EthereumClassicPlugin(chainSpec, new EtcMiningConfig(), new EtcMessConfig(), new EtcValidationConfig()).Module
             ?? throw new InvalidOperationException("The plugin is not enabled for the fixture's chainspec");
 
-        return new ContainerBuilder()
+        ContainerBuilder builder = new ContainerBuilder()
             .AddModule(new TestNethermindModule(new ConfigProvider(), chainSpec, useTestSpecProvider: false))
             .AddModule(plugin)
             .AddSingleton<ISealValidator>(ctx => new NoProofSealValidator(new EthashSealValidator(
@@ -39,7 +39,8 @@ public static class EtcNode
                 ctx.Resolve<ITimestamper>())))
             .AddSingleton<ITxPool>(NullTxPool.Instance)
             // The test logger writes errors, such as every rejected block's, to the output each test keeps.
-            .AddSingleton<ILogManager>(NullLogManager.Instance)
-            .Build();
+            .AddSingleton<ILogManager>(NullLogManager.Instance);
+        configure?.Invoke(builder);
+        return builder.Build();
     }
 }
