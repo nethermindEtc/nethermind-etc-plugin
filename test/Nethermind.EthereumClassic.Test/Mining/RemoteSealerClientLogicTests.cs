@@ -20,32 +20,38 @@ public class EtchashMiningHelperTests
     [Test]
     public void GetEtchashEpoch_before_transition_uses_30k_epochs()
     {
-        EtchashMiningHelper.GetEtchashEpoch(0, Ecip1099Transition, TransitionEpoch).Should().Be(0);
-        EtchashMiningHelper.GetEtchashEpoch(29_999, Ecip1099Transition, TransitionEpoch).Should().Be(0);
-        EtchashMiningHelper.GetEtchashEpoch(30_000, Ecip1099Transition, TransitionEpoch).Should().Be(1);
-        EtchashMiningHelper.GetEtchashEpoch(60_000, Ecip1099Transition, TransitionEpoch).Should().Be(2);
+        EtchashMiningHelper.GetEtchashEpoch(0, Ecip1099Transition).Should().Be(0);
+        EtchashMiningHelper.GetEtchashEpoch(29_999, Ecip1099Transition).Should().Be(0);
+        EtchashMiningHelper.GetEtchashEpoch(30_000, Ecip1099Transition).Should().Be(1);
+        EtchashMiningHelper.GetEtchashEpoch(60_000, Ecip1099Transition).Should().Be(2);
     }
 
     [Test]
     public void GetEtchashEpoch_at_transition_starts_etchash_epochs()
     {
-        uint epoch = EtchashMiningHelper.GetEtchashEpoch(Ecip1099Transition, Ecip1099Transition, TransitionEpoch);
+        uint epoch = EtchashMiningHelper.GetEtchashEpoch(Ecip1099Transition, Ecip1099Transition);
         epoch.Should().Be(TransitionEpoch / 2); // 195
     }
 
     [Test]
     public void GetEtchashEpoch_after_transition_uses_60k_epochs()
     {
-        uint epoch = EtchashMiningHelper.GetEtchashEpoch(Ecip1099Transition + 60_000, Ecip1099Transition, TransitionEpoch);
+        uint epoch = EtchashMiningHelper.GetEtchashEpoch(Ecip1099Transition + 60_000, Ecip1099Transition);
         epoch.Should().Be(TransitionEpoch / 2 + 1); // 196
     }
 
     [Test]
     public void GetEtchashEpoch_just_before_transition()
     {
-        uint epoch = EtchashMiningHelper.GetEtchashEpoch(Ecip1099Transition - 1, Ecip1099Transition, TransitionEpoch);
+        uint epoch = EtchashMiningHelper.GetEtchashEpoch(Ecip1099Transition - 1, Ecip1099Transition);
         epoch.Should().Be((uint)((Ecip1099Transition - 1) / 30_000)); // 389
     }
+
+    [TestCase(59_999UL, 0U)]
+    [TestCase(60_000UL, 1U)]
+    [TestCase(89_999UL, 1U)]
+    public void GetEtchashEpoch_after_an_unaligned_transition_counts_from_block_0(ulong blockNumber, uint epoch) =>
+        EtchashMiningHelper.GetEtchashEpoch(blockNumber, ecip1099Transition: 30_000).Should().Be(epoch);
 
     // --- Seed epoch calculation tests ---
 

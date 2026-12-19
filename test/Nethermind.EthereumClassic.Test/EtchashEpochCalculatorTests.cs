@@ -27,6 +27,15 @@ public class EtchashEpochCalculatorTests
             .Should().Be(new EtchashCacheEpoch(DagEpoch: 195, SeedEpoch: 390));
     }
 
+    [TestCase(59_999UL, 0U)]
+    [TestCase(60_000UL, 1U)]
+    [TestCase(89_999UL, 1U)]
+    public void GetCacheEpoch_AfterUnalignedTransition_CountsFromBlockZero(ulong blockNumber, uint dagEpoch)
+    {
+        new EtchashEpochCalculator(30_000).GetCacheEpoch(blockNumber)
+            .Should().Be(new EtchashCacheEpoch(DagEpoch: dagEpoch, SeedEpoch: dagEpoch * 2));
+    }
+
     [Test]
     public void GetCacheEpochs_CrossingTransition_ReturnsBothSides()
     {

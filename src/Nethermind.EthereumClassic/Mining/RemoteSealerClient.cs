@@ -25,7 +25,6 @@ internal sealed class RemoteSealerClient : IRemoteSealerClient
 
     private readonly IEthash _ethash;
     private readonly ulong _ecip1099Transition;
-    private readonly uint _transitionEpoch;
     private readonly ILogger _logger;
     private readonly ConcurrentDictionary<Hash256, Block> _recentWork = new();
     private readonly object _lock = new();
@@ -38,7 +37,6 @@ internal sealed class RemoteSealerClient : IRemoteSealerClient
     {
         _ethash = ethash;
         _ecip1099Transition = ecip1099Transition;
-        _transitionEpoch = (uint)(ecip1099Transition / EtchashMiningHelper.EpochLength);
         _logger = logManager.GetClassLogger<RemoteSealerClient>();
     }
 
@@ -145,7 +143,7 @@ internal sealed class RemoteSealerClient : IRemoteSealerClient
     }
 
     private uint GetEtchashEpoch(ulong blockNumber) =>
-        EtchashMiningHelper.GetEtchashEpoch(blockNumber, _ecip1099Transition, _transitionEpoch);
+        EtchashMiningHelper.GetEtchashEpoch(blockNumber, _ecip1099Transition);
 
     private void CleanupOldWork()
     {

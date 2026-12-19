@@ -71,10 +71,12 @@ internal sealed class EtchashEpochCalculator
         epochs.Add(epoch);
     }
 
+    /// <summary>
+    /// The Ethash epoch of 30,000 blocks before ECIP-1099, and from it on the Etchash epoch of 60,000 blocks counted
+    /// from block 0, as ECIP-1099 defines it whatever its activation block.
+    /// </summary>
     private uint GetDagEpoch(ulong blockNumber) =>
-        blockNumber < _ecip1099Transition
-            ? (uint)(blockNumber / EthashBase.EpochLength)
-            : (_transitionEpoch / 2) + (uint)((blockNumber - _ecip1099Transition) / EtchashEpochLength);
+        (uint)(blockNumber / (blockNumber < _ecip1099Transition ? EthashBase.EpochLength : EtchashEpochLength));
 
     private static uint GetSeedEpoch(uint dagEpoch, bool ecip1099Active) =>
         ecip1099Active ? dagEpoch * 2 : dagEpoch;
