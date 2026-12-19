@@ -14,6 +14,9 @@
           "0x0": "0x4563918244f40000"
         },
         "ecip1017EraRounds": "0x1e8480",
+        "dieHardTransition": "0x0",
+        "gothamTransition": "0x0",
+        "ecip1041Transition": "0x0",
         "ecip1099Transition": "0x0"
       }
     }

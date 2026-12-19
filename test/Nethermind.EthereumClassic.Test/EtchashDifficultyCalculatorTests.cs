@@ -87,8 +87,16 @@ public class DifficultyBombCalculatorTests
     [Test]
     public void Mordor_Has_No_Bomb()
     {
-        // Mordor: all transitions null = no bomb ever
-        var bomb = DifficultyBombCalculator.CalculateTimeBomb(50_000_000, null, null, null);
+        // Mordor: the bomb is defused from genesis
+        var bomb = DifficultyBombCalculator.CalculateTimeBomb(50_000_000, 0, 0, 0);
         bomb.Should().Be(BigInteger.Zero);
+    }
+
+    [Test]
+    public void Without_Die_Hard_The_Bomb_Grows_As_In_Homestead()
+    {
+        DifficultyBombCalculator.CalculateTimeBomb(199_999, null, null, null).Should().Be(BigInteger.Zero);
+        DifficultyBombCalculator.CalculateTimeBomb(200_000, null, null, null).Should().Be(BigInteger.One);
+        DifficultyBombCalculator.CalculateTimeBomb(5_000_000, null, null, null).Should().Be(BigInteger.Pow(2, 48));
     }
 }

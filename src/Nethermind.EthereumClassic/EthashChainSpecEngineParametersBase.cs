@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // This file is a standalone copy of EthashChainSpecEngineParameters from Nethermind.Consensus.Ethash
-// to enable the ETC plugin to be distributed independently via NuGet.
+// to enable the ETC plugin to be distributed independently via NuGet. Unlike upstream, an absent
+// HomesteadTransition or Eip100bTransition means never, not block 0.
 
 using System.Collections.Generic;
 using System.Linq;
@@ -25,10 +26,12 @@ public class EthashChainSpecEngineParametersBase : IChainSpecEngineParameters
     public virtual string? EngineName => SealEngineType;
     public virtual string? SealEngineType => Core.SealEngineType.Ethash;
 
-    public ulong HomesteadTransition { get; set; } = 0;
+    /// <summary>Homestead's difficulty formula; never when absent.</summary>
+    public ulong? HomesteadTransition { get; set; }
     public ulong? DaoHardforkTransition { get; set; }
     public Address? DaoHardforkBeneficiary { get; set; }
     public Address[] DaoHardforkAccounts { get; set; } = [];
+    /// <summary>EIP-100's difficulty adjustment for uncles; never when absent.</summary>
     public ulong? Eip100bTransition { get; set; }
     public ulong? FixedDifficulty { get; set; }
     public ulong DifficultyBoundDivisor { get; set; } = 0x0800;
@@ -58,7 +61,7 @@ public class EthashChainSpecEngineParametersBase : IChainSpecEngineParameters
             }
         }
 
-        blockNumbers.Add(HomesteadTransition);
+        if (HomesteadTransition is not null) blockNumbers.Add(HomesteadTransition.Value);
         if (DaoHardforkTransition is not null) blockNumbers.Add(DaoHardforkTransition.Value);
         if (Eip100bTransition is not null) blockNumbers.Add(Eip100bTransition.Value);
     }
@@ -69,7 +72,7 @@ public class EthashChainSpecEngineParametersBase : IChainSpecEngineParameters
 
         spec.IsEip2Enabled = HomesteadTransition <= startBlock;
         spec.IsEip7Enabled = HomesteadTransition <= startBlock;
-        spec.IsEip100Enabled = (Eip100bTransition ?? 0) <= startBlock;
+        spec.IsEip100Enabled = Eip100bTransition <= startBlock;
         spec.DifficultyBoundDivisor = DifficultyBoundDivisor;
         spec.FixedDifficulty = FixedDifficulty;
     }

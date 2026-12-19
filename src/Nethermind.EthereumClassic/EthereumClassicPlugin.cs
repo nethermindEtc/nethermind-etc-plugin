@@ -62,13 +62,11 @@ public class EthereumClassicPlugin(
             var p = GetEtchashParams();
             if (p is null) return null;
 
-            if (p.Ecip1099Transition is null)
-                throw new InvalidOperationException("ecip1099Transition is required for Etchash chains");
             if (p.Ecip1017EraRounds == 0)
                 throw new InvalidOperationException("ecip1017EraRounds is required for Etchash chains");
 
             return new EthereumClassicModule(
-                p.Ecip1099Transition.Value,
+                p.Ecip1099Transition ?? ulong.MaxValue, // Absent: Ethash throughout.
                 p.Ecip1017EraRounds,
                 p.DieHardTransition,
                 p.GothamTransition,
@@ -127,7 +125,7 @@ public class EthereumClassicModule(
 
         // Override IRewardCalculator with ETC-specific implementation
         // Era period is configurable: 5M for mainnet, 2M for Mordor
-        builder.Register(_ => new EtcRewardCalculator(ecip1017EraRounds))
+        builder.Register(_ => new EtcRewardCalculator(ecip1017EraRounds, gothamTransition))
             .As<IRewardCalculator>()
             .SingleInstance();
 

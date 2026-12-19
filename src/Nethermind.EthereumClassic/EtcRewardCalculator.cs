@@ -11,18 +11,21 @@ namespace Nethermind.EthereumClassic;
 
 /// <summary>
 /// Reward calculator for Ethereum Classic implementing ECIP-1017 monetary policy.
-/// Calculates block rewards using the era system (20% reduction every era).
-/// Era period is configurable: ETC mainnet uses 5M blocks, Mordor uses 2M blocks.
+/// Calculates block rewards using the era system (20% reduction every era) from Gotham on, and those of the first
+/// era, Frontier's, before it. Era period is configurable: ETC mainnet uses 5M blocks, Mordor uses 2M blocks.
 /// This operates independently of the spec system to avoid Fork ID conflicts per ECIP-1082.
 /// </summary>
 public class EtcRewardCalculator : IRewardCalculator
 {
     private readonly ulong _eraPeriod;
+    private readonly ulong? _gothamTransition;
 
-    public EtcRewardCalculator(ulong eraPeriod)
+    /// <param name="gothamTransition">The block from which ECIP-1017 applies, or null if it never does.</param>
+    public EtcRewardCalculator(ulong eraPeriod, ulong? gothamTransition)
     {
         ArgumentOutOfRangeException.ThrowIfZero(eraPeriod);
         _eraPeriod = eraPeriod;
+        _gothamTransition = gothamTransition;
     }
 
     public BlockReward[] CalculateRewards(Block block)
@@ -32,7 +35,8 @@ public class EtcRewardCalculator : IRewardCalculator
             return [];
         }
 
-        UInt256 blockReward = Ecip1017Calculator.CalculateBlockReward(block.Number, _eraPeriod);
+        ulong era = block.Number >= _gothamTransition ? Ecip1017Calculator.GetEra(block.Number, _eraPeriod) : 0;
+        UInt256 blockReward = Ecip1017Calculator.RewardOfEra(era);
         BlockReward[] rewards = new BlockReward[1 + block.Uncles.Length];
 
         // Nephew reward (bonus for including uncles) is 1/32 per uncle in all eras
@@ -41,8 +45,6 @@ public class EtcRewardCalculator : IRewardCalculator
         rewards[0] = new BlockReward(blockHeader.Beneficiary, mainReward);
 
         // Era determines uncle reward formula
-        ulong era = Ecip1017Calculator.GetEra(block.Number, _eraPeriod);
-
         for (int i = 0; i < block.Uncles.Length; i++)
         {
             UInt256 uncleReward = Ecip1017Calculator.CalculateUncleReward(

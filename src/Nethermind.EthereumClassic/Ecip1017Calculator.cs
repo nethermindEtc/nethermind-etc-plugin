@@ -22,18 +22,6 @@ public static class Ecip1017Calculator
     private const ulong FirstEraWithoutReward = 193;
 
     /// <summary>
-    /// Calculates the block reward for a given block number according to ECIP-1017.
-    /// Era 1: blocks 1 to eraPeriod → 5 ETC
-    /// Era 2: blocks eraPeriod+1 to 2*eraPeriod → 4 ETC (5 * 0.8)
-    /// Era N: 5 ETC * (4/5)^(N-1)
-    /// </summary>
-    /// <param name="blockNumber">The block number.</param>
-    /// <param name="eraPeriod">Era period in blocks (5M for mainnet, 2M for Mordor).</param>
-    /// <returns>Block reward in wei.</returns>
-    public static UInt256 CalculateBlockReward(ulong blockNumber, ulong eraPeriod) =>
-        RewardOfEra(GetEra(blockNumber, eraPeriod));
-
-    /// <summary>
     /// The block reward of the 0-indexed <paramref name="era"/>: 5 ETC * 4^era / 5^era, rounded down once, as
     /// ECIP-1039 requires.
     /// </summary>

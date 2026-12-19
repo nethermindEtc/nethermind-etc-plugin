@@ -30,17 +30,17 @@ public class Ecip1017CalculatorTests
     ];
 
     [TestCaseSource(nameof(BlockRewardCases))]
-    public void CalculateBlockReward_Returns_Expected_Value(ulong blockNumber, ulong eraPeriod, ulong expectedWei)
+    public void RewardOfEra_Returns_Expected_Value(ulong blockNumber, ulong eraPeriod, ulong expectedWei)
     {
-        var reward = Ecip1017Calculator.CalculateBlockReward(blockNumber, eraPeriod);
+        var reward = Ecip1017Calculator.RewardOfEra(Ecip1017Calculator.GetEra(blockNumber, eraPeriod));
         ((ulong)reward).Should().Be(expectedWei);
     }
 
     [Test]
-    public void CalculateBlockReward_Era_Reduction_Is_20_Percent()
+    public void RewardOfEra_Era_Reduction_Is_20_Percent()
     {
-        var era1 = Ecip1017Calculator.CalculateBlockReward(1, MainnetEra);
-        var era2 = Ecip1017Calculator.CalculateBlockReward(5_000_001, MainnetEra);
+        var era1 = Ecip1017Calculator.RewardOfEra(Ecip1017Calculator.GetEra(1, MainnetEra));
+        var era2 = Ecip1017Calculator.RewardOfEra(Ecip1017Calculator.GetEra(5_000_001, MainnetEra));
         era2.Should().Be(era1 * 4 / 5);
     }
 
@@ -65,7 +65,7 @@ public class Ecip1017CalculatorTests
     [Test]
     public void CalculateUncleReward_Era0_Decreases_With_Distance()
     {
-        var blockReward = Ecip1017Calculator.CalculateBlockReward(100, MainnetEra);
+        var blockReward = Ecip1017Calculator.RewardOfEra(Ecip1017Calculator.GetEra(100, MainnetEra));
 
         // Era 0: reward = blockReward * (8 - distance) / 8
         var dist1 = Ecip1017Calculator.CalculateUncleReward(blockReward, 100, 99, 0);
@@ -78,7 +78,7 @@ public class Ecip1017CalculatorTests
     [Test]
     public void CalculateUncleReward_Era1Plus_Is_Fixed_OneThirtySecond()
     {
-        var blockReward = Ecip1017Calculator.CalculateBlockReward(5_000_001, MainnetEra);
+        var blockReward = Ecip1017Calculator.RewardOfEra(Ecip1017Calculator.GetEra(5_000_001, MainnetEra));
 
         // Era 1+: fixed 1/32 regardless of distance
         var reward = Ecip1017Calculator.CalculateUncleReward(blockReward, 5_000_100, 5_000_099, 1);

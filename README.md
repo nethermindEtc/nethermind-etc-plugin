@@ -46,6 +46,10 @@ The `classic` and `mordor` configs snap sync by default, from a pivot block ship
 ./nethermind --configs-dir configs --config classic --Sync.FastSync false --Sync.SnapSync false
 ```
 
+### Custom chainspecs
+
+In a chainspec, an `Etchash` engine transition that is absent never activates: without `homesteadTransition` Homestead never activates, without `eip100bTransition` the difficulty ignores uncles (EIP-100), without `dieHardTransition` the difficulty bomb is never paused, without `gothamTransition` the block reward stays at 5 ETC (the eras of ECIP-1017 start at Gotham), without `ecip1041Transition` the bomb is never removed, and without `ecip1099Transition` the chain keeps Ethash's epochs. A chain without a difficulty bomb sets `ecip1041Transition` to `0x0`, and one whose rewards follow the eras from genesis, like Mordor, sets `gothamTransition` to `0x0`.
+
 ## Mining (PoW)
 
 Set the mining mode via `EtcMining.Mode`:
