@@ -33,6 +33,22 @@ public class EtchashHintBasedCacheTests
     }
 
     [Test]
+    public void Keeps_apart_the_epochs_of_an_unaligned_transition_that_share_a_seed()
+    {
+        EtchashHintBasedCache cache = new(_ => new TestDataSet());
+        // With ecip1099Transition at 60,005: Ethash's epoch at block 60,004 and Etchash's at block 60,005.
+        EtchashCacheEpoch ethash = new(DagEpoch: 2, SeedEpoch: 2);
+        EtchashCacheEpoch etchash = new(DagEpoch: 1, SeedEpoch: 2);
+
+        cache.Hint(Guid.Empty, [ethash]);
+        using EtchashHintBasedCache.Lease ethashLease = cache.Acquire(ethash);
+        cache.Hint(Guid.Empty, [etchash]);
+        using EtchashHintBasedCache.Lease etchashLease = cache.Acquire(etchash);
+
+        etchashLease.DataSet.Should().NotBeSameAs(ethashLease.DataSet);
+    }
+
+    [Test]
     public void Hint_ReusesRecentlyReleasedEpoch()
     {
         int builds = 0;

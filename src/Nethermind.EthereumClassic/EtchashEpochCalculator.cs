@@ -65,6 +65,11 @@ internal sealed class EtchashEpochCalculator
 
     private static void AddEpoch(List<EtchashCacheEpoch> epochs, EtchashCacheEpoch epoch, int maxEpochs)
     {
+        // Ethash's last epoch before an ECIP-1099 transition that is not a multiple of 60,000 can be the same as
+        // Etchash's first.
+        if (epochs.Contains(epoch))
+            return;
+
         if (epochs.Count >= maxEpochs)
             throw new InvalidOperationException("Hint too wide");
 

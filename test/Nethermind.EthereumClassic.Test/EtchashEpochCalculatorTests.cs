@@ -56,6 +56,17 @@ public class EtchashEpochCalculatorTests
     }
 
     [Test]
+    public void GetCacheEpochs_AcrossUnalignedTransitions_ListsEachEpochOnce()
+    {
+        new EtchashEpochCalculator(30_000).GetCacheEpochs(0, 59_999)
+            .Should().Equal(new EtchashCacheEpoch(DagEpoch: 0, SeedEpoch: 0));
+        new EtchashEpochCalculator(60_005).GetCacheEpochs(60_000, 60_005)
+            .Should().Equal(
+                new EtchashCacheEpoch(DagEpoch: 2, SeedEpoch: 2),
+                new EtchashCacheEpoch(DagEpoch: 1, SeedEpoch: 2));
+    }
+
+    [Test]
     public void GetCacheEpochs_RejectsOverlyWideRangesBeforeAllocatingAllEpochs()
     {
         Action act = () => _calculator.GetCacheEpochs(0, 330_000, maxEpochs: 11);
