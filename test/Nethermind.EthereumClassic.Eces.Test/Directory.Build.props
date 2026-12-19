@@ -1,0 +1,13 @@
+<Project>
+
+  <!--
+    This project builds against the Nethermind source, not the reference assemblies: it needs the runtime types
+    and Nethermind's test framework. NethermindSource is a checkout of the Nethermind release the plugin targets.
+  -->
+  <PropertyGroup>
+    <NethermindSource Condition="'$(NethermindSource)' == ''">$(NETHERMIND_SOURCE)</NethermindSource>
+  </PropertyGroup>
+
+  <Import Project="$(NethermindSource)/src/Nethermind/Directory.Build.props" />
+
+</Project>

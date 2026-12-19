@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="$(NethermindSource)/src/Nethermind/tests.props" />
+
+  <!-- As the plugin's own project builds them. -->
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>annotations</Nullable>
+  </PropertyGroup>
+
+  <!--
+    Each fixture builds and drops a node. Left alone, the GC keeps committing memory for them, past 15 GB on a full
+    run, though under 1 GB is live: a hard limit makes it compact instead. 6 GB leaves a 16 GB runner room.
+  -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.HeapHardLimit" Value="6442450944" />
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
+  </ItemGroup>
+
+  <!-- Nethermind's analyzers hold Nethermind's own code to its rules; the plugin's build checks the plugin. -->
+  <ItemGroup>
+    <ProjectReference Remove="$(NethermindSource)/src/Nethermind/Nethermind.Analyzers/Nethermind.Analyzers.csproj" />
+  </ItemGroup>
+
+  <!-- The plugin's sources, compiled against the Nethermind source instead of the reference assemblies. -->
+  <ItemGroup>
+    <Compile Include="../../src/Nethermind.EthereumClassic/**/*.cs" Exclude="../../src/Nethermind.EthereumClassic/obj/**;../../src/Nethermind.EthereumClassic/bin/**" LinkBase="Plugin" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../../chainspecs/classic.json" Link="classic.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(NethermindSource)/src/Nethermind/Ethereum.Test.Base/Ethereum.Test.Base.csproj" />
+    <ProjectReference Include="$(NethermindSource)/src/Nethermind/Nethermind.Init/Nethermind.Init.csproj" />
+  </ItemGroup>
+
+</Project>
