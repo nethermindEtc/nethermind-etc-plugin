@@ -14,6 +14,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../Nethermind.EthereumClassic.Eces.Test/GenesisFiles.cs" Link="GenesisFormat/GenesisFiles.cs" />
+    <None Include="../../chainspecs/classic.json" Link="classic.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../chainspecs/mordor.json" Link="mordor.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Nethermind.EthereumClassic\Nethermind.EthereumClassic.csproj" />
   </ItemGroup>
 

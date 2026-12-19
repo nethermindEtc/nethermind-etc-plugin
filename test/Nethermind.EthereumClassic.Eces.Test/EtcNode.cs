@@ -3,6 +3,7 @@
 
 using Autofac;
 using Autofac.Core;
+using Nethermind.Api;
 using Nethermind.Config;
 using Nethermind.Consensus;
 using Nethermind.Consensus.Ethash;
@@ -25,7 +26,7 @@ public static class EtcNode
     /// </summary>
     public static IContainer Build(ChainSpec chainSpec, Action<ContainerBuilder>? configure = null)
     {
-        IModule plugin = new EthereumClassicPlugin(chainSpec, new EtcMiningConfig(), new EtcMessConfig(), new EtcValidationConfig()).Module
+        IModule plugin = new EthereumClassicPlugin(chainSpec, new InitConfig(), new EtcMiningConfig(), new EtcMessConfig(), new EtcValidationConfig()).Module
             ?? throw new InvalidOperationException("The plugin is not enabled for the fixture's chainspec");
 
         ContainerBuilder builder = new ContainerBuilder()
