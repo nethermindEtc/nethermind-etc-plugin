@@ -23,8 +23,8 @@ ECES_REPO=classix-dev/ethereum-classic-execution-specs
 
 read -r FIXTURES_SHA256 FIXTURES_PATH < "$ROOT/eces-fixtures.sha256"
 TAG=${FIXTURES_PATH%/fixtures.tar.gz}
-if ! [[ $FIXTURES_SHA256 =~ ^[0-9a-f]{64}$ && $TAG =~ ^tests@v[0-9]+\.[0-9]+\.[0-9]+$ && $FIXTURES_PATH == "$TAG/fixtures.tar.gz" ]]; then
-    echo "eces-fixtures.sha256 must hold one line: <sha256>  tests@v<version>/fixtures.tar.gz" >&2
+if ! [[ $FIXTURES_SHA256 =~ ^[0-9a-f]{64}$ && $TAG =~ ^tests(-[a-z]+)?@v[0-9]+\.[0-9]+\.[0-9]+$ && $FIXTURES_PATH == "$TAG/fixtures.tar.gz" ]]; then
+    echo "eces-fixtures.sha256 must hold one line: <sha256>  tests[-<name>]@v<version>/fixtures.tar.gz" >&2
     exit 1
 fi
 

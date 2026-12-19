@@ -46,10 +46,11 @@ public static partial class EtcNetworks
         ("Magneto", "eip2929Transition"),
         ("Mystique", "eip3529Transition"),
         ("Spiral", "eip3855Transition"),
+        ("Wasp", "ecip1131Transition"),
     ];
 
-    private static readonly Lazy<string> MainnetJson = new(() =>
-        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "classic.json")));
+    private static readonly Lazy<string> MainnetJson = new(() => WithWasp(
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "classic.json"))));
 
     private static readonly ConcurrentDictionary<string, string> RebasedJson = new();
 
@@ -137,6 +138,23 @@ public static partial class EtcNetworks
         return value is null
             ? throw new InvalidOperationException($"The mainnet chainspec has no {key}, which activates {Forks[fork].Name}")
             : ParseBlock(value);
+    }
+
+    /// <summary>
+    /// Mainnet has not scheduled Wasp (ECIP-1132): its activations are added out of reach, where the fixture networks
+    /// that run it move them from.
+    /// </summary>
+    private static string WithWasp(string mainnetJson)
+    {
+        JsonObject mainnet = JsonNode.Parse(mainnetJson)!.AsObject();
+        JsonObject parameters = mainnet["params"]!.AsObject();
+        foreach (string key in (string[])["eip1153Transition", "eip5656Transition", "eip6780Transition", "eip7702Transition"])
+        {
+            parameters[key] = ToHex(Never);
+        }
+
+        EngineParams(mainnet)["ecip1131Transition"] = ToHex(Never);
+        return mainnet.ToJsonString();
     }
 
     private static JsonObject EngineParams(JsonObject chainSpec) =>
