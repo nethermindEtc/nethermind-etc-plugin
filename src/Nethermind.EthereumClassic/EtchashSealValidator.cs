@@ -15,8 +15,9 @@ namespace Nethermind.EthereumClassic;
 /// about one in 1024 unless forced.
 /// </summary>
 /// <remarks>
-/// It also rejects a base fee before EIP-1559, as <see cref="EtcHeaderValidator"/> does, so forward sync refuses
-/// such a header on arrival and penalises the peer that served it.
+/// It also rejects a header that carries a base fee before EIP-1559 or none from it on, as
+/// <see cref="EtcHeaderValidator"/> does, so forward sync refuses such a header on arrival and penalises the peer
+/// that served it.
 /// </remarks>
 public sealed class EtchashSealValidator : ISealValidator
 {
@@ -35,9 +36,10 @@ public sealed class EtchashSealValidator : ISealValidator
     public bool ValidateSeal(BlockHeader header, bool force)
     {
         // Checked first: it is free, and a header that fails it needs no epoch cache.
-        if (!header.BaseFeePerGas.IsZero && !_specProvider.GetSpec(header).IsEip1559Enabled)
+        bool eip1559 = _specProvider.GetSpec(header).IsEip1559Enabled;
+        if (EtcHeaderValidator.HasBaseFee(header) != eip1559)
         {
-            if (_logger.IsWarn) _logger.Warn($"Invalid block header ({header.ToString(BlockHeader.Format.Short)}) - base fee {header.BaseFeePerGas} before EIP-1559");
+            if (_logger.IsWarn) _logger.Warn($"Invalid block header ({header.ToString(BlockHeader.Format.Short)}) - {EtcHeaderValidator.BaseFeeFieldError(eip1559)}");
             return false;
         }
 

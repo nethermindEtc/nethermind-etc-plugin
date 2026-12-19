@@ -53,7 +53,7 @@ internal class Etchash : IEthash
         using EtchashHintBasedCache.Lease lease = AcquireDataSet(cacheEpoch, header.Number);
 
         ulong dataSize = EthashBase.GetDataSize(cacheEpoch.DagEpoch);
-        var headerHash = Keccak.Compute(new HeaderDecoder().Encode(header, RlpBehaviors.ForSealing));
+        Hash256 headerHash = SealHash(header);
         (_, ValueHash256 result, bool mixHashOk) = EthashBase.Hashimoto(dataSize, lease.DataSet, headerHash, header.MixHash, header.Nonce);
         bool meetsTarget = EthashBase.IsValidPoWResult(mixHashOk, result.Bytes, header.Difficulty);
 
@@ -78,7 +78,7 @@ internal class Etchash : IEthash
         using EtchashHintBasedCache.Lease lease = AcquireDataSet(cacheEpoch, header.Number);
         IEthashDataSet dataSet = MiningDataSet(cacheEpoch, dataSize, lease.DataSet, header.Difficulty, threads);
 
-        Hash256 headerHash = Keccak.Compute(new HeaderDecoder().Encode(header, RlpBehaviors.ForSealing));
+        Hash256 headerHash = SealHash(header);
         ulong firstNonce = startNonce ?? (ulong)Random.Shared.NextInt64();
         (Hash256, ulong)? found = null;
         Lock foundLock = new();
@@ -165,6 +165,13 @@ internal class Etchash : IEthash
 
         public void Record(long hashes, TimeSpan elapsed) => (Hashes, Elapsed) = (hashes, elapsed);
     }
+
+    /// <summary>
+    /// The hash the seal covers: the header without mixHash and nonce, with a zero base fee from Wasp on, which
+    /// Nethermind's own decoder leaves out.
+    /// </summary>
+    internal static Hash256 SealHash(BlockHeader header) =>
+        Keccak.Compute(EtcHeaderDecoder.Instance.Encode(header, RlpBehaviors.ForSealing));
 
     // The hint keeps the most recently used epoch cached after the lease is released.
     private EtchashHintBasedCache.Lease AcquireDataSet(EtchashCacheEpoch cacheEpoch, ulong blockNumber)

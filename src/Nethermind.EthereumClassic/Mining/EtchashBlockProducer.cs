@@ -36,4 +36,11 @@ internal sealed class EtchashBlockProducer(
         specProvider,
         logManager,
         difficultyCalculator,
-        blocksConfig);
+        blocksConfig)
+{
+    protected override BlockHeader PrepareBlockHeader(BlockHeader parent, PayloadAttributes? payloadAttributes = null)
+    {
+        BlockHeader header = base.PrepareBlockHeader(parent, payloadAttributes);
+        return _specProvider.GetSpec(header).IsEip1559Enabled ? EtcBlockHeader.From(header) : header;
+    }
+}

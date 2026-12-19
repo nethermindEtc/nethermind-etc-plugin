@@ -119,12 +119,7 @@ internal sealed class RemoteSealerClient : IRemoteSealerClient
         _onBlockMined = callback;
     }
 
-    private static Hash256 ComputePowHash(BlockHeader header)
-    {
-        // Encode header without nonce/mixHash (ForSealing)
-        byte[] encoded = new HeaderDecoder().Encode(header, RlpBehaviors.ForSealing);
-        return Keccak.Compute(encoded);
-    }
+    private static Hash256 ComputePowHash(BlockHeader header) => Etchash.SealHash(header);
 
     private Hash256 ComputeSeedHash(ulong blockNumber)
     {

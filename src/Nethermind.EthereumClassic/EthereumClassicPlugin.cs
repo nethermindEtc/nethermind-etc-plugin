@@ -27,6 +27,7 @@ using Nethermind.JsonRpc.Modules;
 using Nethermind.KeyStore.Config;
 using Nethermind.Logging;
 using Nethermind.Merge.Plugin;
+using Nethermind.Serialization.Rlp;
 using Nethermind.Core;
 using Nethermind.Specs.ChainSpecStyle;
 using Nethermind.Synchronization.Peers;
@@ -118,6 +119,17 @@ public class EthereumClassicModule(
     protected override void Load(ContainerBuilder builder)
     {
         builder.AddStep(typeof(InitializeEtcPlugin));
+
+        // Globally as well: some call sites take the decoders from the static registry, not from DI.
+        BlockDecoder blockDecoder = new(EtcHeaderDecoder.Instance);
+        BlockBodyDecoder blockBodyDecoder = new(EtcHeaderDecoder.Instance);
+        Rlp.RegisterDecoder(typeof(BlockHeader), EtcHeaderDecoder.Instance);
+        Rlp.RegisterDecoder(typeof(Block), blockDecoder);
+        Rlp.RegisterDecoder(typeof(BlockBody), blockBodyDecoder);
+        builder
+            .AddSingleton<IHeaderDecoder>(EtcHeaderDecoder.Instance)
+            .AddSingleton(blockDecoder)
+            .AddSingleton(blockBodyDecoder);
 
         // Register EtcBlockTree as IBlockTree when MESS is enabled
         if (messEnabled)

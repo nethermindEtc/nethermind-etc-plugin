@@ -49,6 +49,12 @@ public class EtchashChainSpecEngineParameters : EthashChainSpecEngineParametersB
     public ulong? Eip3651Transition { get; set; }
 
     /// <summary>
+    /// Block from which EIP-1559 applies with the base fee pinned at zero (ECIP-1131, Wasp). The chainspec's
+    /// <c>eip1559Transition</c> only marks Mystique, which did not adopt it, in the fork id.
+    /// </summary>
+    public ulong? Ecip1131Transition { get; set; }
+
+    /// <summary>
     /// ECIP-1017 era length in blocks.
     /// ETC mainnet: 5,000,000. Mordor testnet: 2,000,000.
     /// </summary>
@@ -98,6 +104,7 @@ public class EtchashChainSpecEngineParameters : EthashChainSpecEngineParametersB
         if (Eip3651Transition is not null) blockNumbers.Add(Eip3651Transition.Value);
         if (Eip3855Transition is not null) blockNumbers.Add(Eip3855Transition.Value);
         if (Eip3860Transition is not null) blockNumbers.Add(Eip3860Transition.Value);
+        if (Ecip1131Transition is not null) blockNumbers.Add(Ecip1131Transition.Value);
     }
 
     void IChainSpecEngineParameters.ApplyToChainSpec(ChainSpec chainSpec)
@@ -119,9 +126,16 @@ public class EtchashChainSpecEngineParameters : EthashChainSpecEngineParametersB
         // DifficultyBombDelays.
         spec.DifficultyBombDelay = 0;
 
-        // ETC Mystique does NOT include EIP-1559 (kept in chainspec for Fork ID only)
-        spec.IsEip1559Enabled = false;
-        spec.Eip1559TransitionBlock = ulong.MaxValue;
+        // Mystique did not adopt EIP-1559 (its eip1559Transition only marks the fork id); ECIP-1131 adopts it with the
+        // base fee pinned at zero.
+        spec.IsEip1559Enabled = startBlock >= (Ecip1131Transition ?? ulong.MaxValue);
+        spec.Eip1559TransitionBlock = Ecip1131Transition ?? ulong.MaxValue;
+        if (spec.IsEip1559Enabled)
+        {
+            spec.BaseFeeCalculator = ZeroBaseFeeCalculator.Instance;
+            spec.ForkBaseFee = 0;
+            spec.ElasticityMultiplier = 1;
+        }
 
         // Spiral fork (block-based transitions for ETC)
         // EIP-3855: PUSH0 opcode
