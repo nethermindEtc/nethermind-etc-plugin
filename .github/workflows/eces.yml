@@ -1,0 +1,44 @@
+name: ECES fixtures
+
+# Runs the Ethereum Classic execution spec fixtures (eces-fixtures.sha256)
+# against the plugin, built with the Nethermind source of the version it targets.
+# Auto-update runs call it with the Nethermind version they propose, before the
+# merge that releases it.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      nethermind_version:
+        description: 'The Nethermind version to build against, instead of the one Directory.Packages.props names.'
+        type: string
+        required: false
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+
+jobs:
+  eces:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Run the ECES fixtures
+        env:
+          NETHERMIND_VERSION: ${{ inputs.nethermind_version }}
+          ECES_CACHE: ${{ runner.temp }}/eces
+        run: scripts/eces-test.sh

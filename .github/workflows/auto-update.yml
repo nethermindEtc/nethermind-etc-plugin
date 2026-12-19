@@ -207,11 +207,18 @@ jobs:
           name: nethermind-logs
           path: nethermind/nethermind-test-*.log
 
+  # The ECES fixtures against the Nethermind version this run proposes.
+  eces:
+    needs: [check-and-update, build]
+    uses: ./.github/workflows/eces.yml
+    with:
+      nethermind_version: ${{ needs.check-and-update.outputs.new_version }}
+
   # Hands every update to the maintainer as a pull request, whether or not it built.
   # This workflow never pushes to main, tags or publishes: merging the pull request
   # is the approval, and release-on-merge.yml tags and releases it.
   open-pr:
-    needs: [check-and-update, build, integration-test]
+    needs: [check-and-update, build, integration-test, eces]
     if: >-
       ${{ !cancelled() && !inputs.dry_run && !inputs.simulate_republish
           && needs.build.outputs.prepared == 'true' }}
@@ -257,7 +264,7 @@ jobs:
           NEW_VERSION: ${{ needs.check-and-update.outputs.new_version }}
           CURRENT_VERSION: ${{ needs.check-and-update.outputs.current_version }}
           NETHERMIND_SHA: ${{ needs.check-and-update.outputs.nethermind_sha }}
-          VALIDATED: ${{ needs.build.result == 'success' && needs.integration-test.result == 'success' }}
+          VALIDATED: ${{ needs.build.result == 'success' && needs.integration-test.result == 'success' && needs.eces.result == 'success' }}
           SIMULATED: ${{ inputs.simulate_republish }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -282,7 +289,7 @@ jobs:
           - \`Nethermind.EthereumClassic.csproj\`: Version → $PLUGIN_VERSION
           - \`configs/\`: refresh the sync pivots
 
-          Build, unit tests and integration test against the re-published linux-x64 archive: $RESULT ([workflow run]($RUN_URL)).
+          Build, unit tests, integration test and ECES fixtures against the re-published Nethermind $NEW_VERSION: $RESULT ([workflow run]($RUN_URL)).
 
           Merging releases it: CI tags the merge commit \`v$PLUGIN_VERSION\` and publishes the release.
 
@@ -306,7 +313,7 @@ jobs:
           - \`$PIN\`: the Nethermind $NEW_VERSION archives the bundles are built from
           - \`configs/\`: refresh the sync pivots
 
-          Build, unit tests and integration test against Nethermind $NEW_VERSION linux-x64: $RESULT ([workflow run]($RUN_URL)).
+          Build, unit tests, integration test and ECES fixtures against Nethermind $NEW_VERSION: $RESULT ([workflow run]($RUN_URL)).
 
           Before merging, review the upstream changes that affect what we ship (platforms, packaging, CLI). Merging releases it: CI tags the merge commit \`v$PLUGIN_VERSION\` and publishes the release.
 

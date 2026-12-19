@@ -84,6 +84,12 @@ dotnet test
 # Output: src/Nethermind.EthereumClassic/bin/Release/net10.0/Nethermind.EthereumClassic.dll
 ```
 
+### Ethereum Classic execution spec fixtures
+
+`scripts/eces-test.sh` runs the fixtures of the [Ethereum Classic execution specifications](https://github.com/classix-dev/ethereum-classic-execution-specs) (ECES) against the plugin: the blockchain fixtures of every fork from Frontier to Spiral and of the transition between each pair of consecutive forks, imported into a node built with the plugin's module; the state fixtures, whose transaction runs alone in such a node; and the difficulty fixtures.
+
+The script downloads the release that `eces-fixtures.sha256` pins and checks its checksum, clones the Nethermind source of the version in `Directory.Packages.props`, which the test project (`test/Nethermind.EthereumClassic.Eces.Test`) builds against, and runs it. `NETHERMIND_SOURCE` names an existing checkout instead, and arguments are passed to the test application. CI runs it on every push to `main` and before an auto-update pull request is opened.
+
 ## License
 
 GPL-3.0
