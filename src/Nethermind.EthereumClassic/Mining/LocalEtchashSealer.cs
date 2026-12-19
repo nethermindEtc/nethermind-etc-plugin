@@ -20,14 +20,21 @@ internal sealed class LocalEtchashSealer : ISealer
 {
     private readonly Etchash _ethash;
     private readonly Address _coinbase;
+    private readonly int _threads;
     private readonly ILogger _logger;
 
-    public LocalEtchashSealer(Etchash ethash, Address coinbase, ILogManager logManager)
+    public LocalEtchashSealer(Etchash ethash, Address coinbase, int threads, ILogManager logManager)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(threads, 1);
         _ethash = ethash ?? throw new ArgumentNullException(nameof(ethash));
         _coinbase = coinbase ?? throw new ArgumentNullException(nameof(coinbase));
+        _threads = threads;
         _logger = logManager?.GetClassLogger<LocalEtchashSealer>() ?? throw new ArgumentNullException(nameof(logManager));
     }
+
+    /// <summary>The threads for <c>EtcMining.Threads</c>: the value given, or with 0 one per core but one, at least 1.</summary>
+    public static int ThreadsFor(int configured, int processorCount) =>
+        configured > 0 ? configured : Math.Max(1, processorCount - 1);
 
     public Address Address => _coinbase;
 
@@ -44,9 +51,9 @@ internal sealed class LocalEtchashSealer : ISealer
 
     private Block Mine(Block block, CancellationToken cancellationToken)
     {
-        if (_logger.IsInfo) _logger.Info($"Starting CPU mining for block {block.Number}");
+        if (_logger.IsInfo) _logger.Info($"Starting CPU mining for block {block.Number} on {_threads} threads");
 
-        (Hash256 mixHash, ulong nonce) = _ethash.Mine(block.Header, startNonce: null, cancellationToken);
+        (Hash256 mixHash, ulong nonce) = _ethash.Mine(block.Header, startNonce: null, _threads, cancellationToken);
 
         block.Header.Nonce = nonce;
         block.Header.MixHash = mixHash;

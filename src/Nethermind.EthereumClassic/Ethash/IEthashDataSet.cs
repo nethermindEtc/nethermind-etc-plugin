@@ -11,6 +11,6 @@ namespace Nethermind.EthereumClassic;
 /// </summary>
 internal interface IEthashDataSet : IDisposable
 {
-    uint Size { get; }
-    uint[] CalcDataSetItem(uint i);
+    /// <summary>Writes the 16 words of dataset item <paramref name="i"/> into <paramref name="item"/>.</summary>
+    void CalcDataSetItem(uint i, Span<uint> item);
 }

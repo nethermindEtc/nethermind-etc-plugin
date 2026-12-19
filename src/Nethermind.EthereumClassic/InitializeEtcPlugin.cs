@@ -42,6 +42,13 @@ public class InitializeEtcPlugin(
                     ExitCodes.ForbiddenOptionValue);
             }
 
+            if (miningConfig.Threads < 0)
+            {
+                throw new InvalidConfigurationException(
+                    $"EtcMining.Threads must be 0 or more, not {miningConfig.Threads}",
+                    ExitCodes.ForbiddenOptionValue);
+            }
+
             // Block rewards are paid to EtcMining.Coinbase. KeyStore.BlockAuthorAccount is a signing key,
             // which Etchash never uses, so a leftover value would only fail later on a keystore lookup.
             if (!string.IsNullOrWhiteSpace(keyStoreConfig.BlockAuthorAccount))

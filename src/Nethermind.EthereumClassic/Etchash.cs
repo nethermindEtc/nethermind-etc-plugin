@@ -3,10 +3,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Diagnostics;
 using System.Threading;
 using Nethermind.Consensus.Ethash;
 using Nethermind.Core;
 using Nethermind.Core.Crypto;
+using Nethermind.Int256;
 using Nethermind.Logging;
 using Nethermind.Serialization.Rlp;
 
@@ -21,6 +23,8 @@ internal class Etchash : IEthash
     private readonly ILogger _logger;
     private readonly EtchashEpochCalculator _epochCalculator;
     private readonly EtchashHintBasedCache _cache;
+    private readonly Lock _miningDataSetLock = new();
+    private (EtchashCacheEpoch Epoch, EthashDataSet DataSet)? _miningDataSet;
 
     public Etchash(ILogManager logManager, ulong ecip1099Transition)
     {
@@ -57,27 +61,80 @@ internal class Etchash : IEthash
     }
 
     public (Hash256, ulong) Mine(BlockHeader header, ulong? startNonce) =>
-        Mine(header, startNonce, CancellationToken.None);
+        Mine(header, startNonce, threads: 1, CancellationToken.None);
 
-    public (Hash256, ulong) Mine(BlockHeader header, ulong? startNonce, CancellationToken cancellationToken)
+    /// <summary>
+    /// Searches nonces from <paramref name="startNonce"/> (or a random one) on <paramref name="threads"/> threads,
+    /// each taking every <paramref name="threads"/>-th nonce, until one meets the difficulty.
+    /// </summary>
+    public (Hash256, ulong) Mine(BlockHeader header, ulong? startNonce, int threads, CancellationToken cancellationToken)
     {
         EtchashCacheEpoch cacheEpoch = _epochCalculator.GetCacheEpoch(header.Number);
-        using EtchashHintBasedCache.Lease lease = AcquireDataSet(cacheEpoch, header.Number);
-        IEthashDataSet dataSet = lease.DataSet;
-
-        var headerHash = Keccak.Compute(new HeaderDecoder().Encode(header, RlpBehaviors.ForSealing));
-        ulong nonce = startNonce ?? (ulong)Random.Shared.NextInt64();
         ulong dataSize = EthashBase.GetDataSize(cacheEpoch.DagEpoch);
-        while (true)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            (byte[]? mix, ValueHash256 result, bool ok) = EthashBase.Hashimoto(dataSize, dataSet, headerHash, null, nonce);
-            if (EthashBase.IsValidMiningResult(mix, ok, result.Bytes, header.Difficulty))
-                return (new Hash256(mix), nonce);
+        using EtchashHintBasedCache.Lease lease = AcquireDataSet(cacheEpoch, header.Number);
+        IEthashDataSet dataSet = MiningDataSet(cacheEpoch, dataSize, lease.DataSet, header.Difficulty, threads);
 
-            nonce++;
+        Hash256 headerHash = Keccak.Compute(new HeaderDecoder().Encode(header, RlpBehaviors.ForSealing));
+        ulong firstNonce = startNonce ?? (ulong)Random.Shared.NextInt64();
+        (Hash256, ulong)? found = null;
+        Lock foundLock = new();
+        using CancellationTokenSource done = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+        void Search(ulong nonce)
+        {
+            while (!done.IsCancellationRequested)
+            {
+                (byte[]? mix, ValueHash256 result, bool ok) = EthashBase.Hashimoto(dataSize, dataSet, headerHash, null, nonce);
+                if (EthashBase.IsValidMiningResult(mix, ok, result.Bytes, header.Difficulty))
+                {
+                    lock (foundLock) found ??= (new Hash256(mix), nonce);
+                    done.Cancel();
+                    return;
+                }
+
+                nonce += (ulong)threads;
+            }
+        }
+
+        Thread[] searchers = new Thread[threads];
+        for (int i = 0; i < threads; i++)
+        {
+            ulong first = firstNonce + (ulong)i;
+            searchers[i] = new Thread(() => Search(first)) { IsBackground = true, Name = $"Etchash miner {i}" };
+            searchers[i].Start();
+        }
+
+        foreach (Thread searcher in searchers) searcher.Join();
+
+        if (found is null) cancellationToken.ThrowIfCancellationRequested();
+        return found!.Value;
+    }
+
+    /// <summary>
+    /// The full dataset of the epoch, built once and kept for the blocks that follow, when its build costs less than
+    /// the expected search over the cache: a hash computes 128 dataset items from the cache, and a block takes
+    /// <c>difficulty</c> hashes on average. Below that, as on chains of difficulty 1, the cache is cheaper.
+    /// </summary>
+    private IEthashDataSet MiningDataSet(EtchashCacheEpoch epoch, ulong dataSize, IEthashDataSet cache, in UInt256 difficulty, int threads)
+    {
+        lock (_miningDataSetLock)
+        {
+            if (_miningDataSet is { } built && built.Epoch == epoch) return built.DataSet;
+
+            if (!IsDataSetWorthBuilding(difficulty, dataSize)) return cache;
+
+            _miningDataSet = null;
+            if (_logger.IsInfo) _logger.Info($"Building the Etchash dataset of epoch {epoch.DagEpoch} ({dataSize / (1024 * 1024)} MiB) for mining");
+            long started = Stopwatch.GetTimestamp();
+            EthashDataSet dataSet = new(dataSize, cache, threads);
+            _miningDataSet = (epoch, dataSet);
+            if (_logger.IsInfo) _logger.Info($"Built the Etchash dataset of epoch {epoch.DagEpoch} in {Stopwatch.GetElapsedTime(started).TotalSeconds:F1} s");
+            return dataSet;
         }
     }
+
+    internal static bool IsDataSetWorthBuilding(in UInt256 difficulty, ulong dataSize) =>
+        difficulty >= (UInt256)(dataSize / EthashBase.HashBytes / (EthashBase.Accesses * 2));
 
     // The hint keeps the most recently used epoch cached after the lease is released.
     private EtchashHintBasedCache.Lease AcquireDataSet(EtchashCacheEpoch cacheEpoch, ulong blockNumber)

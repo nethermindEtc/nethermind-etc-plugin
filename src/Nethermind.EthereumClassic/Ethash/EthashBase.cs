@@ -29,6 +29,7 @@ public static class EthashBase
     public const ulong EpochLength = 30000; // blocks per epoch
     public const uint MixBytes = 128; // width of mix
     public const int HashBytes = 64; // hash length in bytes
+    internal const int WordsInHash = HashBytes / WordBytes;
     public const uint DataSetParents = 256; // number of parents of each dataset element
     public const int CacheRounds = 3; // number of rounds in cache production
     public const int Accesses = 64; // number of accesses in hashimoto loop
@@ -173,14 +174,13 @@ public static class EthashBase
         }
 
         uint firstOfHeaderAndNonce = GetUInt(headerAndNonceHashed, 0);
+        Span<uint> newData = stackalloc uint[(int)wordsInMix];
         for (uint i = 0; i < Accesses; i++)
         {
             uint p = Fnv(i ^ firstOfHeaderAndNonce, mixInts[i % wordsInMix]) % (hashesInFull / hashesInMix) * hashesInMix;
-            uint[] newData = new uint[wordsInMix];
             for (uint j = 0; j < hashesInMix; j++)
             {
-                uint[] item = dataSet.CalcDataSetItem(p + j);
-                Buffer.BlockCopy(item, 0, newData, (int)(j * item.Length * 4), item.Length * 4);
+                dataSet.CalcDataSetItem(p + j, newData.Slice((int)(j * WordsInHash), WordsInHash));
             }
 
             Fnv(mixInts, newData);
