@@ -67,3 +67,6 @@ Desktop.ini
 *.temp
 *.swp
 *.bak
+
+# ECES fixtures and Nethermind source (scripts/eces-test.sh)
+.eces/
