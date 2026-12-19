@@ -14,10 +14,10 @@ internal sealed class EtchashHintBasedCache(Func<EtchashCacheEpoch, IEthashDataS
     internal const int MaxHintEpochs = 11;
     private static readonly TimeSpan RecentRetention = TimeSpan.FromSeconds(30);
 
-    private readonly Dictionary<Guid, HashSet<uint>> _epochsPerGuid = new();
-    private readonly Dictionary<uint, int> _epochRefs = new();
-    private readonly Dictionary<uint, Task<IEthashDataSet>> _cachedSets = new();
-    private readonly Dictionary<uint, DataSetWithTime> _recent = new();
+    private readonly Dictionary<Guid, HashSet<EtchashCacheEpoch>> _epochsPerGuid = new();
+    private readonly Dictionary<EtchashCacheEpoch, int> _epochRefs = new();
+    private readonly Dictionary<EtchashCacheEpoch, Task<IEthashDataSet>> _cachedSets = new();
+    private readonly Dictionary<EtchashCacheEpoch, DataSetWithTime> _recent = new();
     private readonly Func<EtchashCacheEpoch, IEthashDataSet> _createDataSet = createDataSet;
     private readonly Lock _lock = new();
 
@@ -35,24 +35,24 @@ internal sealed class EtchashHintBasedCache(Func<EtchashCacheEpoch, IEthashDataS
 
         lock (_lock)
         {
-            if (!_epochsPerGuid.TryGetValue(guid, out HashSet<uint>? epochsForGuid))
+            if (!_epochsPerGuid.TryGetValue(guid, out HashSet<EtchashCacheEpoch>? epochsForGuid))
             {
                 epochsForGuid = [];
                 _epochsPerGuid[guid] = epochsForGuid;
             }
 
-            foreach (uint oldSeedEpoch in epochsForGuid.ToArray())
+            foreach (EtchashCacheEpoch oldEpoch in epochsForGuid.ToArray())
             {
-                if (ContainsSeedEpoch(epochs, oldSeedEpoch))
+                if (epochs.Contains(oldEpoch))
                     continue;
 
-                epochsForGuid.Remove(oldSeedEpoch);
-                DecrementRef(oldSeedEpoch);
+                epochsForGuid.Remove(oldEpoch);
+                DecrementRef(oldEpoch);
             }
 
             foreach (EtchashCacheEpoch epoch in epochs)
             {
-                if (!epochsForGuid.Add(epoch.SeedEpoch))
+                if (!epochsForGuid.Add(epoch))
                     continue;
 
                 IncrementRef(epoch);
@@ -68,7 +68,7 @@ internal sealed class EtchashHintBasedCache(Func<EtchashCacheEpoch, IEthashDataS
     {
         lock (_lock)
         {
-            return _cachedSets.TryGetValue(epoch.SeedEpoch, out Task<IEthashDataSet>? dataSetTask)
+            return _cachedSets.TryGetValue(epoch, out Task<IEthashDataSet>? dataSetTask)
                 ? dataSetTask
                 : null;
         }
@@ -92,17 +92,17 @@ internal sealed class EtchashHintBasedCache(Func<EtchashCacheEpoch, IEthashDataS
         lock (_lock)
         {
             IncrementRef(epoch);
-            dataSetTask = _cachedSets[epoch.SeedEpoch];
+            dataSetTask = _cachedSets[epoch];
         }
 
-        return new Lease(this, epoch.SeedEpoch, dataSetTask);
+        return new Lease(this, epoch, dataSetTask);
     }
 
-    private void Release(uint seedEpoch)
+    private void Release(EtchashCacheEpoch epoch)
     {
         lock (_lock)
         {
-            DecrementRef(seedEpoch);
+            DecrementRef(epoch);
         }
     }
 
@@ -134,41 +134,30 @@ internal sealed class EtchashHintBasedCache(Func<EtchashCacheEpoch, IEthashDataS
         }
     }
 
-    private static bool ContainsSeedEpoch(IReadOnlyList<EtchashCacheEpoch> epochs, uint seedEpoch)
-    {
-        for (int i = 0; i < epochs.Count; i++)
-        {
-            if (epochs[i].SeedEpoch == seedEpoch)
-                return true;
-        }
-
-        return false;
-    }
-
     private void IncrementRef(EtchashCacheEpoch epoch)
     {
-        _epochRefs.TryGetValue(epoch.SeedEpoch, out int refCount);
-        _epochRefs[epoch.SeedEpoch] = refCount + 1;
+        _epochRefs.TryGetValue(epoch, out int refCount);
+        _epochRefs[epoch] = refCount + 1;
 
         if (refCount != 0)
             return;
 
-        if (_recent.Remove(epoch.SeedEpoch, out DataSetWithTime reused))
+        if (_recent.Remove(epoch, out DataSetWithTime reused))
         {
-            _cachedSets[epoch.SeedEpoch] = reused.DataSet;
+            _cachedSets[epoch] = reused.DataSet;
         }
         else
         {
             PruneRecent();
-            _cachedSets[epoch.SeedEpoch] = Task.Run(() => _createDataSet(epoch));
+            _cachedSets[epoch] = Task.Run(() => _createDataSet(epoch));
         }
 
         _cachedEpochsCount++;
     }
 
-    private void DecrementRef(uint seedEpoch)
+    private void DecrementRef(EtchashCacheEpoch epoch)
     {
-        if (!_epochRefs.TryGetValue(seedEpoch, out int refCount))
+        if (!_epochRefs.TryGetValue(epoch, out int refCount))
             throw new InvalidOperationException("Epoch ref missing");
 
         refCount--;
@@ -177,14 +166,14 @@ internal sealed class EtchashHintBasedCache(Func<EtchashCacheEpoch, IEthashDataS
 
         if (refCount > 0)
         {
-            _epochRefs[seedEpoch] = refCount;
+            _epochRefs[epoch] = refCount;
             return;
         }
 
-        _epochRefs.Remove(seedEpoch);
-        if (_cachedSets.Remove(seedEpoch, out Task<IEthashDataSet>? removed))
+        _epochRefs.Remove(epoch);
+        if (_cachedSets.Remove(epoch, out Task<IEthashDataSet>? removed))
         {
-            _recent[seedEpoch] = new DataSetWithTime(DateTimeOffset.UtcNow, removed);
+            _recent[epoch] = new DataSetWithTime(DateTimeOffset.UtcNow, removed);
             _cachedEpochsCount--;
         }
     }
@@ -192,12 +181,12 @@ internal sealed class EtchashHintBasedCache(Func<EtchashCacheEpoch, IEthashDataS
     private void PruneRecent()
     {
         DateTimeOffset cutoff = DateTimeOffset.UtcNow - RecentRetention;
-        foreach ((uint seedEpoch, DataSetWithTime recent) in _recent.ToArray())
+        foreach ((EtchashCacheEpoch epoch, DataSetWithTime recent) in _recent.ToArray())
         {
             if (recent.Timestamp >= cutoff)
                 continue;
 
-            _recent.Remove(seedEpoch);
+            _recent.Remove(epoch);
             DisposeDataSet(recent.DataSet);
         }
     }
@@ -221,7 +210,7 @@ internal sealed class EtchashHintBasedCache(Func<EtchashCacheEpoch, IEthashDataS
             TaskScheduler.Default);
     }
 
-    internal sealed class Lease(EtchashHintBasedCache cache, uint seedEpoch, Task<IEthashDataSet> dataSetTask) : IDisposable
+    internal sealed class Lease(EtchashHintBasedCache cache, EtchashCacheEpoch epoch, Task<IEthashDataSet> dataSetTask) : IDisposable
     {
         private int _released;
 
@@ -230,7 +219,7 @@ internal sealed class EtchashHintBasedCache(Func<EtchashCacheEpoch, IEthashDataS
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _released, 1) == 0)
-                cache.Release(seedEpoch);
+                cache.Release(epoch);
         }
     }
 
