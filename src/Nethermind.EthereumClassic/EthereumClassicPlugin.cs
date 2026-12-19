@@ -219,6 +219,7 @@ public class EthereumClassicModule(
             builder.Register(ctx => new LocalEtchashSealer(
                     ctx.Resolve<Etchash>(),
                     coinbase!,
+                    LocalEtchashSealer.ThreadsFor(ctx.Resolve<IEtcMiningConfig>().Threads, Environment.ProcessorCount),
                     ctx.Resolve<ILogManager>()))
                 .As<ISealer>()
                 .SingleInstance();

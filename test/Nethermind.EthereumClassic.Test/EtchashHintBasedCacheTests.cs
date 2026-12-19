@@ -177,9 +177,8 @@ public class EtchashHintBasedCacheTests
 
         public int DisposeCount { get; private set; }
 
-        public uint Size => 0;
 
-        public uint[] CalcDataSetItem(uint i) => [];
+        public void CalcDataSetItem(uint i, Span<uint> item) { }
 
         public void Dispose() => DisposeCount++;
     }

@@ -22,4 +22,9 @@ public interface IEtcMiningConfig : IConfig
         Description = "Address that receives block rewards. Required when Mode is not None. Only the address is needed; the node never holds its private key.",
         DefaultValue = "null")]
     Address? Coinbase { get; set; }
+
+    [ConfigItem(
+        Description = "Threads that search for a nonce in Local and Manual modes. 0 uses one thread per processor core minus one, leaving a core to the node.",
+        DefaultValue = "0")]
+    int Threads { get; set; }
 }

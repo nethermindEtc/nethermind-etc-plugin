@@ -95,25 +95,23 @@ internal class EthashCache : IEthashDataSet
         }
     }
 
-    public uint[] CalcDataSetItem(uint i)
+    public void CalcDataSetItem(uint i, Span<uint> item)
     {
         uint n = Size / EthashBase.HashBytes;
         int r = EthashBase.HashBytes / EthashBase.WordBytes;
 
-        uint[] mixInts = new uint[EthashBase.HashBytes / EthashBase.WordBytes];
-        Data![i % n].AsUInts().CopyTo(mixInts);
+        Data![i % n].AsUInts().CopyTo(item);
 
-        mixInts[0] = i ^ mixInts[0];
-        mixInts = Keccak512.ComputeUIntsToUInts(mixInts);
+        item[0] = i ^ item[0];
+        Keccak512.ComputeUIntsToUInts(item, item);
 
         for (uint j = 0; j < EthashBase.DataSetParents; j++)
         {
-            ulong cacheIndex = EthashBase.Fnv(i ^ j, mixInts[j % r]);
-            EthashBase.Fnv(mixInts, MemoryMarshal.Cast<Bucket, uint>(MemoryMarshal.CreateSpan(ref Data[cacheIndex % n], 1)));
+            ulong cacheIndex = EthashBase.Fnv(i ^ j, item[(int)(j % r)]);
+            EthashBase.Fnv(item, MemoryMarshal.Cast<Bucket, uint>(MemoryMarshal.CreateSpan(ref Data[cacheIndex % n], 1)));
         }
 
-        mixInts = Keccak512.ComputeUIntsToUInts(mixInts);
-        return mixInts;
+        Keccak512.ComputeUIntsToUInts(item, item);
     }
 
     private bool _isDisposed;

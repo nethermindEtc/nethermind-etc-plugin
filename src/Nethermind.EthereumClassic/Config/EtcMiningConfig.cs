@@ -12,4 +12,6 @@ public class EtcMiningConfig : IEtcMiningConfig
     public int WorkRefreshSeconds { get; set; } = 4;
 
     public Address? Coinbase { get; set; }
+
+    public int Threads { get; set; }
 }
