@@ -45,6 +45,16 @@ public class Ecip1017CalculatorTests
     }
 
     [Test]
+    public void RewardOfEra_Rounds_Down_Once()
+    {
+        // The example of ECIP-1039: rounding down in every era gives 46116860184273878.
+        Ecip1017Calculator.RewardOfEra(21).Should().Be(UInt256.Parse("46116860184273879"));
+        Ecip1017Calculator.RewardOfEra(192).Should().Be(UInt256.One);
+        Ecip1017Calculator.RewardOfEra(193).Should().Be(UInt256.Zero);
+        Ecip1017Calculator.RewardOfEra(ulong.MaxValue).Should().Be(UInt256.Zero);
+    }
+
+    [Test]
     public void GetEra_Boundaries()
     {
         Ecip1017Calculator.GetEra(5_000_000, MainnetEra).Should().Be(0);  // Last of Era 1

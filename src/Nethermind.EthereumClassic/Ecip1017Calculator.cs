@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2025 Ethereum Classic Community
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Numerics;
 using Nethermind.Int256;
 
 namespace Nethermind.EthereumClassic;
@@ -17,6 +18,9 @@ public static class Ecip1017Calculator
     /// </summary>
     public static readonly UInt256 BaseReward = 5_000_000_000_000_000_000;
 
+    /// <summary>The first 0-indexed era whose block reward rounds down to zero.</summary>
+    private const ulong FirstEraWithoutReward = 193;
+
     /// <summary>
     /// Calculates the block reward for a given block number according to ECIP-1017.
     /// Era 1: blocks 1 to eraPeriod → 5 ETC
@@ -26,28 +30,17 @@ public static class Ecip1017Calculator
     /// <param name="blockNumber">The block number.</param>
     /// <param name="eraPeriod">Era period in blocks (5M for mainnet, 2M for Mordor).</param>
     /// <returns>Block reward in wei.</returns>
-    public static UInt256 CalculateBlockReward(ulong blockNumber, ulong eraPeriod)
-    {
-        if (blockNumber == 0)
-        {
-            return BaseReward;
-        }
+    public static UInt256 CalculateBlockReward(ulong blockNumber, ulong eraPeriod) =>
+        RewardOfEra(GetEra(blockNumber, eraPeriod));
 
-        // Era is 1-indexed: Era 1 = blocks 1-eraPeriod, Era 2 = blocks eraPeriod+1-2*eraPeriod, etc.
-        // For calculation, we use 0-indexed era: era0 = (blockNumber - 1) / eraPeriod
-        ulong era = (blockNumber - 1) / eraPeriod;
-
-        // Calculate reward = 5 ETC * (4/5)^era using integer math
-        // To avoid overflow, we apply the reduction iteratively
-        UInt256 reward = BaseReward;
-        for (ulong i = 0; i < era; i++)
-        {
-            // reward = reward * 4 / 5
-            reward = reward * 4 / 5;
-        }
-
-        return reward;
-    }
+    /// <summary>
+    /// The block reward of the 0-indexed <paramref name="era"/>: 5 ETC * 4^era / 5^era, rounded down once, as
+    /// ECIP-1039 requires.
+    /// </summary>
+    public static UInt256 RewardOfEra(ulong era) =>
+        era >= FirstEraWithoutReward
+            ? UInt256.Zero
+            : (UInt256)((BigInteger)BaseReward * BigInteger.Pow(4, (int)era) / BigInteger.Pow(5, (int)era));
 
     /// <summary>
     /// Gets the 0-indexed era number for a given block.
