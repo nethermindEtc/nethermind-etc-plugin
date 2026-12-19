@@ -20,12 +20,10 @@ internal static class EtchashMiningHelper
     /// <summary>
     /// Computes the Etchash DAG epoch for a given block number.
     /// Before ECIP-1099: epoch = blockNumber / 30000
-    /// After ECIP-1099: epoch continues with 60000-block epochs
+    /// From ECIP-1099 on: epoch = blockNumber / 60000, whatever the activation block
     /// </summary>
-    internal static uint GetEtchashEpoch(ulong blockNumber, ulong ecip1099Transition, uint transitionEpoch) =>
-        blockNumber < ecip1099Transition
-            ? (uint)(blockNumber / EpochLength)
-            : (transitionEpoch / 2) + (uint)((blockNumber - ecip1099Transition) / EtchashEpochLength);
+    internal static uint GetEtchashEpoch(ulong blockNumber, ulong ecip1099Transition) =>
+        (uint)(blockNumber / (blockNumber < ecip1099Transition ? EpochLength : EtchashEpochLength));
 
     /// <summary>
     /// Converts a DAG epoch to a seed epoch for seed hash computation.
