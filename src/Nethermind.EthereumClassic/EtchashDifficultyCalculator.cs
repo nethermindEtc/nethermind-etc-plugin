@@ -18,7 +18,7 @@ namespace Nethermind.EthereumClassic;
 /// - DieHard: Bomb is PAUSED at fixed period
 /// - Gotham: Bomb is DELAYED by calculated periods
 /// - ECIP-1041: Bomb is REMOVED
-/// For chains like Mordor where the bomb never existed, all transitions are null.
+/// A chain without a bomb, like Mordor, sets ECIP-1041 at block 0.
 /// </summary>
 internal class EtchashDifficultyCalculator : IDifficultyCalculator
 {

@@ -46,6 +46,41 @@ The `classic` and `mordor` configs snap sync by default, from a pivot block ship
 ./nethermind --configs-dir configs --config classic --Sync.FastSync false --Sync.SnapSync false
 ```
 
+### Custom chainspecs
+
+In a chainspec, an `Etchash` engine transition that is absent never activates: without `homesteadTransition` Homestead never activates, without `eip100bTransition` the difficulty ignores uncles (EIP-100), without `dieHardTransition` the difficulty bomb is never paused, without `gothamTransition` the block reward stays at 5 ETC (the eras of ECIP-1017 start at Gotham), without `ecip1041Transition` the bomb is never removed, and without `ecip1099Transition` the chain keeps Ethash's epochs. A chain without a difficulty bomb sets `ecip1041Transition` to `0x0`, and one whose rewards follow the eras from genesis, like Mordor, sets `gothamTransition` to `0x0`.
+
+### Ethereum Classic genesis format
+
+`Init.ChainSpecPath` also takes a genesis file in the [Ethereum Classic genesis format](https://github.com/etc-clients#ethereum-classic-genesis-file-format): the genesis file of [EIP-7949](https://eips.ethereum.org/EIPS/eip-7949) with the forks of Ethereum Classic in `config`.
+
+```bash
+./nethermind --config none --Init.ChainSpecPath=/path/to/genesis.json --Init.BaseDbPath=/path/to/db
+```
+
+`--config none` leaves out the settings of Nethermind's default config, which is mainnet's. Give the file's absolute path, or a relative one starting with `./`: Nethermind looks up any other relative path in its own directory.
+
+A file in this format loads with the rules of its forks; any other file, including one without `config`, loads as before. As the format specifies, the plugin reads the keys it knows and ignores the others, key names matching exactly: Nethermind reads the genesis block and `alloc` as it reads any genesis file, the genesis block keeps only the fields of the format, and the plugin reads `chainId`, `networkId`, `ecip1017EraRounds` and the fork keys of `config`. Nethermind does not start with a file in the format whose `config` has no `chainId`, or one of these keys with a value other than a JSON integer, `chainId` and `ecip1017EraRounds` from 1. `Init.NetworkId` still overrides the network identifier. Each fork key becomes these keys of a chainspec like `classic.json`, and a fork the file leaves out never activates, as an engine key a [custom chainspec](#custom-chainspecs) leaves out:
+
+| Fork key | `params` | `engine.Etchash.params` |
+|----------|----------|-------------------------|
+| `homesteadBlock` | | `homesteadTransition` |
+| `gasRepriceBlock` | `eip150Transition` | |
+| `dieHardBlock` | `eip155Transition`, `eip160Transition` | `dieHardTransition` |
+| `gothamBlock` | | `gothamTransition` |
+| `defuseDifficultyBombBlock` | | `ecip1041Transition` |
+| `atlantisBlock` | `eip161abcTransition`, `eip161dTransition`, `maxCodeSizeTransition`, `eip140Transition`, `eip211Transition`, `eip214Transition`, `eip658Transition` | `eip100bTransition` |
+| `aghartaBlock` | `eip145Transition`, `eip1014Transition`, `eip1052Transition` | |
+| `phoenixBlock` | `eip152Transition`, `eip1108Transition`, `eip1344Transition`, `eip1884Transition`, `eip2028Transition`, `eip2200Transition` | |
+| `thanosBlock` | | `ecip1099Transition` |
+| `magnetoBlock` | `eip2565Transition`, `eip2929Transition`, `eip2930Transition` | |
+| `mystiqueBlock` | `eip3529Transition`, `eip3541Transition` | |
+| `spiralBlock` | `eip3651Transition`, `eip3855Transition`, `eip3860Transition` | |
+
+Nethermind reads the file as any genesis file before the plugin replaces the rules, so some keys the format ignores still stop it from loading the file: Nethermind rejects a file whose forks of go-ethereum in `config` do not follow their order, such as `byzantiumBlock` without `homesteadBlock`, or whose `bootnodes` is not a list of strings, and a top-level `params`, `engine`, `genesis` or `accounts` makes it read the file as a chainspec of its own format. A genesis `gasLimit` of 0 becomes 4,712,388, as in go-ethereum.
+
+The format has no bootnodes or MESS: Nethermind reads a `bootnodes` list in the file and the plugin drops it, the network's bootnodes go in `Network.Bootnodes`, and MESS stays off unless `EtcMess.Enabled` turns it on.
+
 ## Mining (PoW)
 
 Set the mining mode via `EtcMining.Mode`:

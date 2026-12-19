@@ -22,6 +22,9 @@
           "0x112a881": "0x9502f9000000000"
         },
         "ecip1017EraRounds": "0x1e8480",
+        "dieHardTransition": "0x0",
+        "gothamTransition": "0x0",
+        "ecip1041Transition": "0x0",
         "ecip1099Transition": "0x2673c0",
         "eip3651Transition": "0x97ee88",
         "eip3855Transition": "0x97ee88",

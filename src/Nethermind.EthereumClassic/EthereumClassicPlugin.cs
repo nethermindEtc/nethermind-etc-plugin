@@ -21,6 +21,7 @@ using Nethermind.Consensus.Validators;
 using Nethermind.Core.Specs;
 using Nethermind.Crypto;
 using Nethermind.EthereumClassic.Config;
+using Nethermind.EthereumClassic.GenesisFormat;
 using Nethermind.EthereumClassic.Mining;
 using Nethermind.JsonRpc.Modules;
 using Nethermind.KeyStore.Config;
@@ -39,18 +40,33 @@ namespace Nethermind.EthereumClassic;
 /// which disables EthashPlugin and makes this the sole consensus plugin.
 /// This avoids Autofac failing on EthashSealer's internal constructor.
 /// </summary>
-public class EthereumClassicPlugin(
-    ChainSpec chainSpec,
-    IEtcMiningConfig miningConfig,
-    IEtcMessConfig messConfig,
-    IEtcValidationConfig validationConfig) : IConsensusPlugin
+public class EthereumClassicPlugin : IConsensusPlugin
 {
+    private readonly ChainSpec _chainSpec;
+    private readonly IEtcMiningConfig _miningConfig;
+    private readonly IEtcMessConfig _messConfig;
+    private readonly IEtcValidationConfig _validationConfig;
+
+    public EthereumClassicPlugin(
+        ChainSpec chainSpec,
+        IInitConfig initConfig,
+        IEtcMiningConfig miningConfig,
+        IEtcMessConfig messConfig,
+        IEtcValidationConfig validationConfig)
+    {
+        _chainSpec = chainSpec;
+        _miningConfig = miningConfig;
+        _messConfig = messConfig;
+        _validationConfig = validationConfig;
+        EtcGenesisChainSpec.TryReplace(chainSpec, initConfig);
+    }
+
     string INethermindPlugin.Name => "Etchash";
     string INethermindPlugin.Description => "Ethereum Classic Etchash Consensus (ECIP-1099)";
     string INethermindPlugin.Author => "Ethereum Classic Community";
 
     private EtchashChainSpecEngineParameters? GetEtchashParams() =>
-        chainSpec.EngineChainSpecParametersProvider?.AllChainSpecParameters
+        _chainSpec.EngineChainSpecParametersProvider?.AllChainSpecParameters
             .OfType<EtchashChainSpecEngineParameters>().FirstOrDefault();
 
     bool INethermindPlugin.Enabled => GetEtchashParams() is not null;
@@ -62,21 +78,19 @@ public class EthereumClassicPlugin(
             var p = GetEtchashParams();
             if (p is null) return null;
 
-            if (p.Ecip1099Transition is null)
-                throw new InvalidOperationException("ecip1099Transition is required for Etchash chains");
             if (p.Ecip1017EraRounds == 0)
                 throw new InvalidOperationException("ecip1017EraRounds is required for Etchash chains");
 
             return new EthereumClassicModule(
-                p.Ecip1099Transition.Value,
+                p.Ecip1099Transition ?? ulong.MaxValue, // Absent: Ethash throughout.
                 p.Ecip1017EraRounds,
                 p.DieHardTransition,
                 p.GothamTransition,
                 p.Ecip1041Transition,
-                miningConfig.Mode,
-                miningConfig.Coinbase,
-                messConfig.Enabled,
-                validationConfig.ForceSealCheck);
+                _miningConfig.Mode,
+                _miningConfig.Coinbase,
+                _messConfig.Enabled,
+                _validationConfig.ForceSealCheck);
         }
     }
 }
@@ -127,7 +141,7 @@ public class EthereumClassicModule(
 
         // Override IRewardCalculator with ETC-specific implementation
         // Era period is configurable: 5M for mainnet, 2M for Mordor
-        builder.Register(_ => new EtcRewardCalculator(ecip1017EraRounds))
+        builder.Register(_ => new EtcRewardCalculator(ecip1017EraRounds, gothamTransition))
             .As<IRewardCalculator>()
             .SingleInstance();
 

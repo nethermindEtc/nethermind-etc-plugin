@@ -29,6 +29,7 @@
 
   <ItemGroup>
     <None Include="../../chainspecs/classic.json" Link="classic.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../chainspecs/mordor.json" Link="mordor.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

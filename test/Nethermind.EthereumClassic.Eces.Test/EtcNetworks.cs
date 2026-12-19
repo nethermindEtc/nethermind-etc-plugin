@@ -26,8 +26,7 @@ public static partial class EtcNetworks
     private const ulong TransitionBlock = 5;
 
     /// <summary>
-    /// Where a later fork's activations move. They are not removed: the plugin requires <c>ecip1099Transition</c>,
-    /// and a missing <c>homesteadTransition</c> means block 0.
+    /// Where a later fork's activations move, past any block a fixture reaches.
     /// </summary>
     private const ulong Never = 1UL << 48;
 

@@ -26,7 +26,7 @@ public class EtchashChainSpecEngineParameters : EthashChainSpecEngineParametersB
     /// <summary>
     /// Block number at which ECIP-1099 (Thanos/Etchash) activates.
     /// After this block, epoch length changes from 30000 to 60000.
-    /// For ETC mainnet, this is block 11,700,000.
+    /// For ETC mainnet, this is block 11,700,000. Absent, the chain keeps Ethash.
     /// </summary>
     public ulong? Ecip1099Transition { get; set; }
 
@@ -55,23 +55,20 @@ public class EtchashChainSpecEngineParameters : EthashChainSpecEngineParametersB
     public ulong Ecip1017EraRounds { get; set; }
 
     /// <summary>
-    /// Block at which Die Hard activates (difficulty bomb paused at period 30).
-    /// Null = bomb never existed (e.g., Mordor testnet).
-    /// ETC mainnet: 3,000,000.
+    /// Block at which Die Hard activates (ECIP-1010: the difficulty bomb pauses).
+    /// Absent, the bomb grows as in Homestead. ETC mainnet: 3,000,000.
     /// </summary>
     public ulong? DieHardTransition { get; set; }
 
     /// <summary>
-    /// Block at which Gotham activates (difficulty bomb delayed by 20 periods).
-    /// Null = bomb never existed (e.g., Mordor testnet).
-    /// ETC mainnet: 5,000,000.
+    /// Block at which Gotham activates: the bomb paused at Die Hard resumes, delayed by the periods of the pause, and
+    /// the block rewards follow the eras of ECIP-1017. Absent, neither happens. ETC mainnet: 5,000,000.
     /// </summary>
     public ulong? GothamTransition { get; set; }
 
     /// <summary>
     /// Block at which ECIP-1041 activates (difficulty bomb removal).
-    /// Null = bomb never existed (e.g., Mordor testnet).
-    /// ETC mainnet: 5,900,000.
+    /// Absent, the bomb stays. ETC mainnet: 5,900,000.
     /// </summary>
     public ulong? Ecip1041Transition { get; set; }
 
@@ -91,9 +88,12 @@ public class EtchashChainSpecEngineParameters : EthashChainSpecEngineParametersB
 
         // BlockReward changes are intentionally NOT added to fork transitions per ECIP-1082
 
-        blockNumbers.Add(HomesteadTransition);
+        if (HomesteadTransition is not null) blockNumbers.Add(HomesteadTransition.Value);
         if (DaoHardforkTransition is not null) blockNumbers.Add(DaoHardforkTransition.Value);
         if (Eip100bTransition is not null) blockNumbers.Add(Eip100bTransition.Value);
+        if (DieHardTransition is not null) blockNumbers.Add(DieHardTransition.Value);
+        if (GothamTransition is not null) blockNumbers.Add(GothamTransition.Value);
+        if (Ecip1041Transition is not null) blockNumbers.Add(Ecip1041Transition.Value);
         if (Ecip1099Transition is not null) blockNumbers.Add(Ecip1099Transition.Value);
         if (Eip3651Transition is not null) blockNumbers.Add(Eip3651Transition.Value);
         if (Eip3855Transition is not null) blockNumbers.Add(Eip3855Transition.Value);
@@ -115,11 +115,8 @@ public class EtchashChainSpecEngineParameters : EthashChainSpecEngineParametersB
         // Call base implementation first (sets BlockReward, etc.)
         base.ApplyToReleaseSpec(spec, startBlock, startTimestamp);
 
-        // ETC difficulty bomb is handled by EtchashDifficultyCalculator with hardcoded logic:
-        // - Die Hard (3M) to ECIP-1041 (5.9M): Bomb PAUSED at 2^28
-        // - After ECIP-1041: Bomb REMOVED
-        // The DifficultyBombDelays in chainspec are only used for Fork ID calculation,
-        // not for actual difficulty computation. Clear them to avoid confusion.
+        // EtchashDifficultyCalculator computes the bomb from the Die Hard, Gotham and ECIP-1041 transitions, not from
+        // DifficultyBombDelays.
         spec.DifficultyBombDelay = 0;
 
         // ETC Mystique does NOT include EIP-1559 (kept in chainspec for Fork ID only)

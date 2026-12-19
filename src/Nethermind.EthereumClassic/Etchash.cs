@@ -27,7 +27,12 @@ internal class Etchash : IEthash
         _logger = logManager.GetClassLogger<Etchash>();
         _epochCalculator = new EtchashEpochCalculator(ecip1099Transition);
         _cache = new EtchashHintBasedCache(BuildCache);
-        if (_logger.IsInfo) _logger.Info($"Etchash initialized with ECIP-1099 transition at block {ecip1099Transition} (epoch {_epochCalculator.TransitionEpoch})");
+        if (_logger.IsInfo)
+        {
+            _logger.Info(ecip1099Transition == ulong.MaxValue
+                ? "Etchash initialized without ECIP-1099: the chain keeps Ethash's epochs"
+                : $"Etchash initialized with ECIP-1099 transition at block {ecip1099Transition} (epoch {_epochCalculator.TransitionEpoch})");
+        }
     }
 
     public void HintRange(Guid guid, ulong start, ulong end)
