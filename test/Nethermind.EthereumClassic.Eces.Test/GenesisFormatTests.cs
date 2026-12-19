@@ -124,6 +124,28 @@ public class GenesisFormatTests
     }
 
     [Test]
+    public async Task Loads_wasp_devnet_0()
+    {
+        using TempFile file = new(GenesisFiles.WaspDevnet0());
+        ChainSpec chainSpec = LoadAsNethermindDoes(file.Path);
+        Hash256 genesisHash = await GenesisHash(chainSpec);
+        ForkInfo forkInfo = ForkInfoOf(chainSpec, genesisHash);
+        ChainSpecBasedSpecProvider specs = new(chainSpec);
+        IReleaseSpec spiral = specs.GetSpec(new ForkActivation(99));
+        IReleaseSpec wasp = specs.GetSpec(new ForkActivation(100));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(genesisHash, Is.EqualTo(new Hash256("0x4ae796ad25dfc961be00469749ee356b1433acdde5d13e6b0befa019514663e8")));
+            Assert.That(forkInfo.GetForkId(99, 0), Is.EqualTo(new ForkId(0x3e50e531, 100)));
+            Assert.That(forkInfo.GetForkId(100, 0), Is.EqualTo(new ForkId(0x259dae6b, 0)));
+            Assert.That(spiral.IsEip1559Enabled || spiral.IsEip1153Enabled || spiral.IsEip7702Enabled, Is.False);
+            Assert.That(wasp.IsEip1559Enabled && wasp.IsEip1153Enabled && wasp.IsEip5656Enabled && wasp.IsEip6780Enabled && wasp.IsEip7702Enabled, Is.True);
+            Assert.That(wasp.BaseFeeCalculator, Is.SameAs(ZeroBaseFeeCalculator.Instance));
+        }
+    }
+
+    [Test]
     public void Never_activates_a_fork_the_file_leaves_out()
     {
         JsonObject json = GenesisFiles.Mordor();

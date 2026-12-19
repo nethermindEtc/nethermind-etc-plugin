@@ -76,6 +76,7 @@ A file in this format loads with the rules of its forks; any other file, includi
 | `magnetoBlock` | `eip2565Transition`, `eip2929Transition`, `eip2930Transition` | |
 | `mystiqueBlock` | `eip3529Transition`, `eip3541Transition` | |
 | `spiralBlock` | `eip3651Transition`, `eip3855Transition`, `eip3860Transition` | |
+| `waspBlock` | `eip1153Transition`, `eip5656Transition`, `eip6780Transition`, `eip7702Transition` | `ecip1131Transition` |
 
 Nethermind reads the file as any genesis file before the plugin replaces the rules, so some keys the format ignores still stop it from loading the file: Nethermind rejects a file whose forks of go-ethereum in `config` do not follow their order, such as `byzantiumBlock` without `homesteadBlock`, or whose `bootnodes` is not a list of strings, and a top-level `params`, `engine`, `genesis` or `accounts` makes it read the file as a chainspec of its own format. A genesis `gasLimit` of 0 becomes 4,712,388, as in go-ethereum.
 

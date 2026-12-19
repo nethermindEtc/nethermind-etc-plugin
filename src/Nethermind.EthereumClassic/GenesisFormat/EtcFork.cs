@@ -18,6 +18,7 @@ internal enum EtcFork
     Magneto,
     Mystique,
     Spiral,
+    Wasp,
 }
 
 /// <summary>
@@ -51,5 +52,6 @@ internal static class EtcForks
         new(EtcFork.Magneto, "magnetoBlock", ["eip2565Transition", "eip2929Transition", "eip2930Transition"], []),
         new(EtcFork.Mystique, "mystiqueBlock", ["eip3529Transition", "eip3541Transition"], []),
         new(EtcFork.Spiral, "spiralBlock", ["eip3651Transition", "eip3855Transition", "eip3860Transition"], []),
+        new(EtcFork.Wasp, "waspBlock", ["eip1153Transition", "eip5656Transition", "eip6780Transition", "eip7702Transition"], ["ecip1131Transition"]),
     ];
 }
