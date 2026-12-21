@@ -18,6 +18,7 @@ using Nethermind.EthereumClassic.GenesisFormat;
 using Nethermind.Evm.State;
 using Nethermind.Int256;
 using Nethermind.Logging;
+using Nethermind.Merge.Plugin;
 using Nethermind.Network;
 using Nethermind.Serialization.Json;
 using Nethermind.Specs;
@@ -360,8 +361,10 @@ public class GenesisFormatTests
     private static ChainSpec LoadAsNethermindDoes(string path)
     {
         ChainSpec chainSpec = new ChainSpecFileLoader(new EthereumJsonSerializer(), LimboLogs.Instance).LoadEmbeddedOrFromFile(path);
-        _ = new EthereumClassicPlugin(chainSpec, new InitConfig { ChainSpecPath = path }, new EtcMiningConfig(), new EtcMessConfig(), new EtcValidationConfig());
+        MergeConfig mergeConfig = new();
+        _ = new EthereumClassicPlugin(chainSpec, new InitConfig { ChainSpecPath = path }, new EtcMiningConfig(), new EtcMessConfig(), new EtcValidationConfig(), mergeConfig);
         Assert.That(chainSpec.SealEngineType, Is.EqualTo("Etchash"));
+        Assert.That(mergeConfig.Enabled, Is.False);
         return chainSpec;
     }
 
