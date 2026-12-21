@@ -100,17 +100,21 @@ In `Remote` and `Local` modes, `evm_mine` (if the `Evm` JSON-RPC module is enabl
 
 ### Mining JSON-RPC methods
 
-In `Remote` mode the plugin exposes the classic getwork mining RPC surface under the `eth` namespace (enabled by default):
+Whenever `EtcMining.Mode` is not `None`, the plugin exposes these methods under the `eth` namespace (enabled by default):
+
+| Method | Description |
+|--------|-------------|
+| `eth_mining` | Returns whether the node is mining: `true` in `Local` and `Remote` modes, `false` in `Manual`. |
+| `eth_hashrate` | Returns the hashrate of the local miner in `Local` and `Manual` modes, or the aggregated hashrate reported by external miners in `Remote` mode. Each report expires ~10s after it is made. |
+| `eth_coinbase` | Returns `EtcMining.Coinbase`, in place of Nethermind's, which always returns the zero address. |
+
+In `Remote` mode it also exposes the classic getwork mining methods:
 
 | Method | Description |
 |--------|-------------|
 | `eth_getWork` | Returns `[powHash, seedHash, target, blockNumber]` for external miners. |
 | `eth_submitWork` | Submits a solution `(nonce, powHash, mixDigest)`; returns `true` if accepted. |
 | `eth_submitHashrate` | Records a miner's reported hashrate `(hashRate, id)`; returns `true`. |
-| `eth_hashrate` | Returns the aggregated hashrate reported by external miners (each report expires ~10s after its last submission). |
-| `eth_mining` | Returns whether the node is mining. |
-
-These methods are only registered in `Remote` mode; in `None` / `Local` / `Manual` they are not available.
 
 ## Build from Source
 

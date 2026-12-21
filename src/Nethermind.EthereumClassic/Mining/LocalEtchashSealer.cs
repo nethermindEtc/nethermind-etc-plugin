@@ -9,6 +9,7 @@ using Nethermind.Consensus.Ethash;
 using Nethermind.Core;
 using Nethermind.Core.Crypto;
 using Nethermind.Crypto;
+using Nethermind.Int256;
 using Nethermind.Logging;
 
 namespace Nethermind.EthereumClassic.Mining;
@@ -21,14 +22,37 @@ internal sealed class LocalEtchashSealer : ISealer
     private readonly Etchash _ethash;
     private readonly Address _coinbase;
     private readonly int _threads;
+    private readonly MiningHashrateTracker _hashrates;
+    private readonly ITimestamper _timestamper;
+    private readonly TimeSpan _reportEvery;
+    private readonly Lock _hashrateLock = new();
+    private long _unreportedHashes;
+    private TimeSpan _unreportedSearch;
     private readonly ILogger _logger;
 
-    public LocalEtchashSealer(Etchash ethash, Address coinbase, int threads, ILogManager logManager)
+    /// <summary>The id under which the miner reports its hashrate to <c>eth_hashrate</c>.</summary>
+    internal const string HashrateId = "local";
+
+    /// <param name="reportEvery">
+    /// How much search time the hashrate covers when reported. Searches end on each block and each template refresh,
+    /// some within microseconds on chains of low difficulty, so a single one says little.
+    /// </param>
+    public LocalEtchashSealer(
+        Etchash ethash,
+        Address coinbase,
+        int threads,
+        MiningHashrateTracker hashrates,
+        ITimestamper timestamper,
+        ILogManager logManager,
+        TimeSpan? reportEvery = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(threads, 1);
         _ethash = ethash ?? throw new ArgumentNullException(nameof(ethash));
         _coinbase = coinbase ?? throw new ArgumentNullException(nameof(coinbase));
         _threads = threads;
+        _hashrates = hashrates;
+        _timestamper = timestamper;
+        _reportEvery = reportEvery ?? TimeSpan.FromSeconds(1);
         _logger = logManager?.GetClassLogger<LocalEtchashSealer>() ?? throw new ArgumentNullException(nameof(logManager));
     }
 
@@ -53,7 +77,17 @@ internal sealed class LocalEtchashSealer : ISealer
     {
         if (_logger.IsInfo) _logger.Info($"Starting CPU mining for block {block.Number} on {_threads} threads");
 
-        (Hash256 mixHash, ulong nonce) = _ethash.Mine(block.Header, startNonce: null, _threads, cancellationToken);
+        Etchash.MiningProgress progress = new();
+        Hash256 mixHash;
+        ulong nonce;
+        try
+        {
+            (mixHash, nonce) = _ethash.Mine(block.Header, startNonce: null, _threads, cancellationToken, progress);
+        }
+        finally
+        {
+            ReportHashrate(progress);
+        }
 
         block.Header.Nonce = nonce;
         block.Header.MixHash = mixHash;
@@ -61,6 +95,21 @@ internal sealed class LocalEtchashSealer : ISealer
         if (_logger.IsInfo) _logger.Info($"Mined block {block.Number} with nonce {nonce:X16}");
 
         return block;
+    }
+
+    // In Local mode a search ends within EtcMining.WorkRefreshSeconds, so reports come before the last one expires.
+    private void ReportHashrate(Etchash.MiningProgress progress)
+    {
+        lock (_hashrateLock)
+        {
+            _unreportedHashes += progress.Hashes;
+            _unreportedSearch += progress.Elapsed;
+            if (_unreportedSearch <= TimeSpan.Zero || _unreportedSearch < _reportEvery) return;
+
+            UInt256 rate = (UInt256)(ulong)(_unreportedHashes / _unreportedSearch.TotalSeconds);
+            _hashrates.Submit(HashrateId, rate, _timestamper.UnixTime.MillisecondsLong);
+            (_unreportedHashes, _unreportedSearch) = (0, TimeSpan.Zero);
+        }
     }
 
     private static void ValidateBlock(Block block)
