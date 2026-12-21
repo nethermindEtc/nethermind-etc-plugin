@@ -12,6 +12,7 @@ using Nethermind.Core.Test.Modules;
 using Nethermind.Crypto;
 using Nethermind.EthereumClassic.Config;
 using Nethermind.Logging;
+using Nethermind.Merge.Plugin;
 using Nethermind.Specs.ChainSpecStyle;
 using Nethermind.TxPool;
 
@@ -26,7 +27,7 @@ public static class EtcNode
     /// </summary>
     public static IContainer Build(ChainSpec chainSpec, Action<ContainerBuilder>? configure = null)
     {
-        IModule plugin = new EthereumClassicPlugin(chainSpec, new InitConfig(), new EtcMiningConfig(), new EtcMessConfig(), new EtcValidationConfig()).Module
+        IModule plugin = new EthereumClassicPlugin(chainSpec, new InitConfig(), new EtcMiningConfig(), new EtcMessConfig(), new EtcValidationConfig(), new MergeConfig()).Module
             ?? throw new InvalidOperationException("The plugin is not enabled for the fixture's chainspec");
 
         ContainerBuilder builder = new ContainerBuilder()

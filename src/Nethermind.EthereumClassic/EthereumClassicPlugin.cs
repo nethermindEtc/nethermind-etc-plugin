@@ -26,6 +26,7 @@ using Nethermind.EthereumClassic.Mining;
 using Nethermind.JsonRpc.Modules;
 using Nethermind.KeyStore.Config;
 using Nethermind.Logging;
+using Nethermind.Merge.Plugin;
 using Nethermind.Core;
 using Nethermind.Specs.ChainSpecStyle;
 using Nethermind.Synchronization.Peers;
@@ -52,13 +53,21 @@ public class EthereumClassicPlugin : IConsensusPlugin
         IInitConfig initConfig,
         IEtcMiningConfig miningConfig,
         IEtcMessConfig messConfig,
-        IEtcValidationConfig validationConfig)
+        IEtcValidationConfig validationConfig,
+        IMergeConfig mergeConfig)
     {
         _chainSpec = chainSpec;
         _miningConfig = miningConfig;
         _messConfig = messConfig;
         _validationConfig = validationConfig;
         EtcGenesisChainSpec.TryReplace(chainSpec, initConfig);
+
+        // Merge.Enabled, true by default, also starts the health checks' consensus client tracker, which warns every
+        // few seconds that no consensus client is calling, though the Merge plugin stays off on an Etchash chain.
+        if (GetEtchashParams() is not null)
+        {
+            mergeConfig.Enabled = false;
+        }
     }
 
     string INethermindPlugin.Name => "Etchash";
