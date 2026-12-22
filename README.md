@@ -94,7 +94,9 @@ Set the mining mode via `EtcMining.Mode`:
 
 Mining also requires `Mining.Enabled = true` and `EtcMining.Coinbase`, the address that receives block rewards. Only the address is needed; the node never holds its private key. `KeyStore.BlockAuthorAccount` is not used by Etchash and is rejected at startup when mining is enabled.
 
-In `Local` and `Manual` modes, `EtcMining.Threads` sets how many threads search for a nonce; the default, 0, uses one per processor core but one. The miner builds the full dataset of the epoch (about 1 GiB at epoch 0, growing 8 MiB per epoch) once and reuses it for every block of the epoch, which takes seconds before the first block. Below the difficulty at which a block costs fewer hashes than building the dataset, about 131,072 at epoch 0, it hashes from the cache instead, as on dev chains of difficulty 1.
+In `Local` and `Manual` modes, `EtcMining.Threads` sets how many threads search for a nonce; the default, 0, uses one per processor core but one. The miner builds the full dataset of the epoch (about 1 GiB at epoch 0, growing 8 MiB per epoch) once and reuses it for every block of the epoch, which can take minutes on one thread. Below the difficulty at which a block costs fewer hashes than building the dataset, about 131,072 at epoch 0, it hashes from the cache instead, as on dev chains of difficulty 1.
+
+The dataset is saved in `EtcMining.DagDir`, by default `etchash` in the data directory, so a restart reads it instead of building it. It keeps the datasets of the current and the previous epoch, in the files and format of go-ethereum's `--ethash.dagdir`. On mainnet each takes about 4.4 GiB, so leave some 13 GiB free: a new epoch's is written before the oldest is deleted. In a directory shared with another client or network, it also deletes their datasets of epochs before the previous one. An empty `EtcMining.DagDir` keeps the dataset only in memory.
 
 Mined blocks move the gas limit towards `Blocks.TargetBlockGasLimit`, by at most 1/1024 of the parent's per block; without it they keep the parent's.
 

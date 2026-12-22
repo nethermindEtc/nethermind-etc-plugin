@@ -14,4 +14,6 @@ public class EtcMiningConfig : IEtcMiningConfig
     public Address? Coinbase { get; set; }
 
     public int Threads { get; set; }
+
+    public string? DagDir { get; set; } = "etchash";
 }
