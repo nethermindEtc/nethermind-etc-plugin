@@ -15,7 +15,7 @@ NETHERMIND_PID=""
 NETHERMIND_LOG=""
 PASSED=0
 FAILED=0
-TOTAL=16
+TOTAL=17
 
 stop_node() {
     if [ -n "$NETHERMIND_PID" ] && kill -0 "$NETHERMIND_PID" 2>/dev/null; then
@@ -325,6 +325,18 @@ else
     fail "Block 1 miner is $MINER, expected $EXPECTED_COINBASE"
 fi
 
+# === Test 12: the mining RPC methods describe the local miner ===
+echo ""
+echo "Test 12: Local mode reports eth_mining, eth_coinbase and eth_hashrate"
+MINING_RESULT=$(rpc_call "eth_mining")
+COINBASE=$(rpc_call "eth_coinbase" | grep -o '"result":"[^"]*"' | cut -d'"' -f4 | tr 'A-F' 'a-f')
+HASHRATE=$(rpc_call "eth_hashrate" | grep -o '"result":"[^"]*"' | cut -d'"' -f4)
+if echo "$MINING_RESULT" | grep -q '"result":true' && [ "$COINBASE" = "$EXPECTED_COINBASE" ] && [ -n "$HASHRATE" ] && [ "$HASHRATE" != "0x0" ]; then
+    pass "eth_mining is true, eth_coinbase is the configured coinbase, eth_hashrate is $HASHRATE"
+else
+    fail "eth_mining=$MINING_RESULT eth_coinbase=$COINBASE eth_hashrate=$HASHRATE"
+fi
+
 stop_node
 
 # ===========================================================================
@@ -360,9 +372,9 @@ rm -rf "$NETHERMIND_DIR/data-sync-peer"
     > "$PEER_LOG" 2>&1 &
 PEER_PID=$!
 
-# === Test 12: the second node reaches the same head ===
+# === Test 13: the second node reaches the same head ===
 echo ""
-echo "Test 12: A second node syncs the mined chain over devp2p"
+echo "Test 13: A second node syncs the mined chain over devp2p"
 PEER_HEAD=""
 waited=0
 while [ "$waited" -lt "$SYNC_TIMEOUT" ]; do
@@ -388,9 +400,9 @@ else
     tail -30 "$PEER_LOG" 2>/dev/null || true
 fi
 
-# === Test 13: the plugin's validators are the ones resolved (not that they reject anything) ===
+# === Test 14: the plugin's validators are the ones resolved (not that they reject anything) ===
 echo ""
-echo "Test 13: The syncing node uses the plugin's seal, header and uncles validators"
+echo "Test 14: The syncing node uses the plugin's seal, header and uncles validators"
 if grep -q "Etchash seal validator verifies every header" "$PEER_LOG" \
     && grep -q "ETC header validator rejects a base fee" "$PEER_LOG" \
     && grep -q "ETC uncles validator verifies uncle proof-of-work" "$PEER_LOG"; then
@@ -407,9 +419,9 @@ stop_node
 # ===========================================================================
 start_node "mess" --EtcMess.Enabled true
 
-# === Test 14: MESS monitor running ===
+# === Test 15: MESS monitor running ===
 echo ""
-echo "Test 14: MESS activation monitor starts with EtcMess.Enabled"
+echo "Test 15: MESS activation monitor starts with EtcMess.Enabled"
 # The monitor step is not ordered against JSON-RPC startup, so poll for it.
 MESS_STARTED=false
 for _ in $(seq 1 30); do
@@ -461,15 +473,15 @@ expect_startup_failure() {
     stop_node
 }
 
-# === Test 15: zero coinbase is rejected ===
+# === Test 16: zero coinbase is rejected ===
 echo ""
-echo "Test 15: EtcMining.Coinbase = 0x0 is rejected"
+echo "Test 16: EtcMining.Coinbase = 0x0 is rejected"
 expect_startup_failure "zero-coinbase" "EtcMining.Coinbase is required" \
     --EtcMining.Coinbase 0x0000000000000000000000000000000000000000
 
-# === Test 16: a leftover KeyStore.BlockAuthorAccount is rejected ===
+# === Test 17: a leftover KeyStore.BlockAuthorAccount is rejected ===
 echo ""
-echo "Test 16: KeyStore.BlockAuthorAccount is rejected"
+echo "Test 17: KeyStore.BlockAuthorAccount is rejected"
 expect_startup_failure "block-author" "KeyStore.BlockAuthorAccount is not used" \
     --KeyStore.BlockAuthorAccount 0x0000000000000000000000000000000000000002
 

@@ -65,9 +65,10 @@ internal class Etchash : IEthash
 
     /// <summary>
     /// Searches nonces from <paramref name="startNonce"/> (or a random one) on <paramref name="threads"/> threads,
-    /// each taking every <paramref name="threads"/>-th nonce, until one meets the difficulty.
+    /// each taking every <paramref name="threads"/>-th nonce, until one meets the difficulty. <paramref name="progress"/>
+    /// receives the hashes computed and the time spent searching, also when the search is cancelled.
     /// </summary>
-    public (Hash256, ulong) Mine(BlockHeader header, ulong? startNonce, int threads, CancellationToken cancellationToken)
+    public (Hash256, ulong) Mine(BlockHeader header, ulong? startNonce, int threads, CancellationToken cancellationToken, MiningProgress? progress = null)
     {
         EtchashCacheEpoch cacheEpoch = _epochCalculator.GetCacheEpoch(header.Number);
         ulong dataSize = EthashBase.GetDataSize(cacheEpoch.DagEpoch);
@@ -79,22 +80,29 @@ internal class Etchash : IEthash
         (Hash256, ulong)? found = null;
         Lock foundLock = new();
         using CancellationTokenSource done = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        long hashes = 0;
 
         void Search(ulong nonce)
         {
+            long searched = 0;
             while (!done.IsCancellationRequested)
             {
                 (byte[]? mix, ValueHash256 result, bool ok) = EthashBase.Hashimoto(dataSize, dataSet, headerHash, null, nonce);
+                searched++;
                 if (EthashBase.IsValidMiningResult(mix, ok, result.Bytes, header.Difficulty))
                 {
                     lock (foundLock) found ??= (new Hash256(mix), nonce);
                     done.Cancel();
-                    return;
+                    break;
                 }
 
                 nonce += (ulong)threads;
             }
+
+            Interlocked.Add(ref hashes, searched);
         }
+
+        long started = Stopwatch.GetTimestamp();
 
         Thread[] searchers = new Thread[threads];
         for (int i = 0; i < threads; i++)
@@ -105,6 +113,7 @@ internal class Etchash : IEthash
         }
 
         foreach (Thread searcher in searchers) searcher.Join();
+        progress?.Record(hashes, Stopwatch.GetElapsedTime(started));
 
         if (found is null) cancellationToken.ThrowIfCancellationRequested();
         return found!.Value;
@@ -135,6 +144,16 @@ internal class Etchash : IEthash
 
     internal static bool IsDataSetWorthBuilding(in UInt256 difficulty, ulong dataSize) =>
         difficulty >= (UInt256)(dataSize / EthashBase.HashBytes / (EthashBase.Accesses * 2));
+
+    /// <summary>The hashes a search computed and the time it took, without building the dataset.</summary>
+    internal sealed class MiningProgress
+    {
+        public long Hashes { get; private set; }
+
+        public TimeSpan Elapsed { get; private set; }
+
+        public void Record(long hashes, TimeSpan elapsed) => (Hashes, Elapsed) = (hashes, elapsed);
+    }
 
     // The hint keeps the most recently used epoch cached after the lease is released.
     private EtchashHintBasedCache.Lease AcquireDataSet(EtchashCacheEpoch cacheEpoch, ulong blockNumber)

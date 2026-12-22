@@ -200,6 +200,19 @@ public class EthereumClassicModule(
         }
 
         // Register mining components based on mode
+        if (miningMode != EtcMiningMode.None)
+        {
+            builder.AddSingleton<MiningHashrateTracker>();
+            builder.Register(ctx => new EtcMiningRpcModule(
+                    miningMode,
+                    coinbase!,
+                    ctx.Resolve<MiningHashrateTracker>(),
+                    ctx.Resolve<ITimestamper>()))
+                .As<IEtcMiningRpcModule>()
+                .SingleInstance();
+            builder.RegisterSingletonJsonRpcModule<IEtcMiningRpcModule>();
+        }
+
         if (miningMode == EtcMiningMode.Remote)
         {
             // RemoteSealerClient for eth_getWork/eth_submitWork
@@ -210,8 +223,7 @@ public class EthereumClassicModule(
                 .As<IRemoteSealerClient>()
                 .SingleInstance();
 
-            // RPC module for eth_getWork/eth_submitWork
-            builder.RegisterSingletonJsonRpcModule<IEtcMiningRpcModule, EtcMiningRpcModule>();
+            builder.RegisterSingletonJsonRpcModule<IEtcGetWorkRpcModule, EtcGetWorkRpcModule>();
 
             // Override EthashSealer with RemoteEtchashSealer
             builder.Register(ctx => new RemoteEtchashSealer(
@@ -229,6 +241,8 @@ public class EthereumClassicModule(
                     ctx.Resolve<Etchash>(),
                     coinbase!,
                     LocalEtchashSealer.ThreadsFor(ctx.Resolve<IEtcMiningConfig>().Threads, Environment.ProcessorCount),
+                    ctx.Resolve<MiningHashrateTracker>(),
+                    ctx.Resolve<ITimestamper>(),
                     ctx.Resolve<ILogManager>()))
                 .As<ISealer>()
                 .SingleInstance();
