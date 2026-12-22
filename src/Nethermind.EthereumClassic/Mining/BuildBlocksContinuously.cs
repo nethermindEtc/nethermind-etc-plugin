@@ -61,7 +61,7 @@ internal sealed class BuildBlocksContinuously : IManualBlockProductionTrigger, I
             isQueueEmpty: () => _blockProcessingQueue.IsEmpty,
             requestBuild: () => BuildBlock(),
             canProduceChanged: canProduce => Interlocked.Exchange(ref Metrics.CanProduceBlocks, canProduce ? 1 : 0),
-            queueRetryDelay: TimeSpan.FromMilliseconds(ChainNotYetProcessedMillisecondsDelay),
+            waitBeforeRetry: token => Task.Delay(ChainNotYetProcessedMillisecondsDelay, token),
             waitingForQueue: () =>
             {
                 if (_logger.IsDebug) _logger.Debug($"Delaying block template rebuild, {_blockProcessingQueue.Count} blocks in the processing queue");
