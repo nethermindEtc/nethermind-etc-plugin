@@ -330,7 +330,15 @@ echo ""
 echo "Test 12: Local mode reports eth_mining, eth_coinbase and eth_hashrate"
 MINING_RESULT=$(rpc_call "eth_mining")
 COINBASE=$(rpc_call "eth_coinbase" | grep -o '"result":"[^"]*"' | cut -d'"' -f4 | tr 'A-F' 'a-f')
-HASHRATE=$(rpc_call "eth_hashrate" | grep -o '"result":"[^"]*"' | cut -d'"' -f4)
+# The miner reports once it has searched for a second, which at difficulty 1 can take a while.
+HASHRATE=""
+for _ in $(seq 1 60); do
+    HASHRATE=$(rpc_call "eth_hashrate" | grep -o '"result":"[^"]*"' | cut -d'"' -f4)
+    if [ -n "$HASHRATE" ] && [ "$HASHRATE" != "0x0" ]; then
+        break
+    fi
+    sleep 1
+done
 if echo "$MINING_RESULT" | grep -q '"result":true' && [ "$COINBASE" = "$EXPECTED_COINBASE" ] && [ -n "$HASHRATE" ] && [ "$HASHRATE" != "0x0" ]; then
     pass "eth_mining is true, eth_coinbase is the configured coinbase, eth_hashrate is $HASHRATE"
 else
