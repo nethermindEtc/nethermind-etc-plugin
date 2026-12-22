@@ -14,18 +14,33 @@ namespace Nethermind.EthereumClassic.Test.Mining;
 [TestFixture]
 public class ContinuousBuildSchedulerTests
 {
+    // Waits only guard against a hang: on working code each one ends as soon as the scheduler gets there.
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Drives the scheduler without a clock: its waiter before each retry parks until <see cref="Retry"/>, so a test
+    /// decides when the queue is checked again.
+    /// </summary>
     private sealed class Harness : IDisposable
     {
         private int _builds;
         private volatile bool _queueEmpty = true;
+        private readonly SemaphoreSlim _built = new(0);
+        private readonly SemaphoreSlim _parked = new(0);
+        private readonly SemaphoreSlim _retry = new(0);
+        private readonly TaskCompletionSource _cancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Harness()
         {
             Scheduler = new ContinuousBuildScheduler(
                 isQueueEmpty: () => _queueEmpty,
-                requestBuild: () => Interlocked.Increment(ref _builds),
+                requestBuild: () =>
+                {
+                    Interlocked.Increment(ref _builds);
+                    _built.Release();
+                },
                 canProduceChanged: CanProduceChanges.Add,
-                queueRetryDelay: TimeSpan.FromMilliseconds(1));
+                waitBeforeRetry: WaitForRetry);
         }
 
         public ContinuousBuildScheduler Scheduler { get; }
@@ -40,22 +55,31 @@ public class ContinuousBuildSchedulerTests
             set => _queueEmpty = value;
         }
 
-        public async Task WaitForBuilds(int expected)
+        /// <summary>Lets the parked waiter check the queue again.</summary>
+        public void Retry() => _retry.Release();
+
+        /// <summary>Waits until the scheduler parks before its next retry.</summary>
+        public async Task WaitUntilParked() =>
+            (await _parked.WaitAsync(HangGuard)).Should().BeTrue("the scheduler should wait for the queue to drain");
+
+        public async Task WaitForBuild() =>
+            (await _built.WaitAsync(HangGuard)).Should().BeTrue("the scheduler should build");
+
+        public async Task WaitUntilCancelled() =>
+            (await Task.WhenAny(_cancelled.Task, Task.Delay(HangGuard))).Should().Be(_cancelled.Task);
+
+        private async Task WaitForRetry(CancellationToken token)
         {
-            DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
-            while (Builds < expected && DateTime.UtcNow < deadline)
+            _parked.Release();
+            try
             {
-                await Task.Delay(5);
+                await _retry.WaitAsync(token);
             }
-
-            Builds.Should().Be(expected);
-        }
-
-        /// <summary>Asserts the build count stays at the given value for a grace period.</summary>
-        public async Task AssertNoFurtherBuilds(int expected)
-        {
-            await Task.Delay(50);
-            Builds.Should().Be(expected);
+            catch (OperationCanceledException)
+            {
+                _cancelled.TrySetResult();
+                throw;
+            }
         }
 
         public void Dispose() => Scheduler.Dispose();
@@ -88,13 +112,16 @@ public class ContinuousBuildSchedulerTests
         harness.QueueEmpty = false;
 
         harness.Scheduler.NotifyBlockSuggested(alreadyProcessed: false);
-        await harness.AssertNoFurtherBuilds(0);
+        await harness.WaitUntilParked();
+        harness.Builds.Should().Be(0);
 
         harness.QueueEmpty = true;
         harness.Scheduler.NotifyQueueEmpty();
+        harness.Builds.Should().Be(0, "the waiter, not the notification, builds once it checks the queue again");
 
-        await harness.WaitForBuilds(1);
-        await harness.AssertNoFurtherBuilds(1);
+        harness.Retry();
+        await harness.WaitForBuild();
+        harness.Builds.Should().Be(1);
     }
 
     [Test]
@@ -104,19 +131,21 @@ public class ContinuousBuildSchedulerTests
         harness.QueueEmpty = false;
 
         harness.Scheduler.NotifyBlockSuggested(alreadyProcessed: false);
+        await harness.WaitUntilParked();
         harness.Scheduler.NotifyBlockSuggested(alreadyProcessed: false);
         harness.Scheduler.NotifyBlockSuggested(alreadyProcessed: false);
-        await harness.AssertNoFurtherBuilds(0);
+        harness.Builds.Should().Be(0);
 
         harness.QueueEmpty = true;
         harness.Scheduler.NotifyQueueEmpty();
+        harness.Retry();
+        await harness.WaitForBuild();
 
-        await harness.WaitForBuilds(1);
-        await harness.AssertNoFurtherBuilds(1);
+        harness.Builds.Should().Be(1);
     }
 
     [Test]
-    public async Task Refresh_Tick_Builds_Only_While_Idle()
+    public void Refresh_Tick_Builds_Only_While_Idle()
     {
         using Harness harness = new();
 
@@ -125,7 +154,7 @@ public class ContinuousBuildSchedulerTests
 
         harness.QueueEmpty = false;
         harness.Scheduler.NotifyRefreshTick();
-        await harness.AssertNoFurtherBuilds(1);
+        harness.Builds.Should().Be(1);
     }
 
     [Test]
@@ -134,17 +163,22 @@ public class ContinuousBuildSchedulerTests
         using Harness harness = new();
         harness.QueueEmpty = false;
         harness.Scheduler.NotifyBlockSuggested(alreadyProcessed: false);
+        await harness.WaitUntilParked();
         harness.QueueEmpty = true;
 
         // The queue is idle again but the gate is still down: nothing was processed yet.
         harness.Scheduler.NotifyRefreshTick();
-
-        // The delayed waiter is also still gated, so no build may fire.
         harness.Scheduler.CanTriggerBuild.Should().BeFalse();
-        await harness.AssertNoFurtherBuilds(0);
+
+        // The waiter checks again, finds the gate still down and parks once more.
+        harness.Retry();
+        await harness.WaitUntilParked();
+        harness.Builds.Should().Be(0);
 
         harness.Scheduler.NotifyQueueEmpty();
-        await harness.WaitForBuilds(1);
+        harness.Retry();
+        await harness.WaitForBuild();
+        harness.Builds.Should().Be(1);
     }
 
     [Test]
@@ -153,11 +187,14 @@ public class ContinuousBuildSchedulerTests
         Harness harness = new();
         harness.QueueEmpty = false;
         harness.Scheduler.NotifyBlockSuggested(alreadyProcessed: false);
+        await harness.WaitUntilParked();
 
         harness.Dispose();
+        await harness.WaitUntilCancelled();
         harness.QueueEmpty = true;
+        harness.Retry();
 
-        await harness.AssertNoFurtherBuilds(0);
+        harness.Builds.Should().Be(0);
     }
 
     [Test]

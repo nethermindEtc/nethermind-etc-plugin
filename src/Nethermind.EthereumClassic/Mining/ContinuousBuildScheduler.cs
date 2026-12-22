@@ -23,7 +23,7 @@ internal sealed class ContinuousBuildScheduler : IDisposable
     private readonly Action _requestBuild;
     private readonly Action<bool> _canProduceChanged;
     private readonly Action? _waitingForQueue;
-    private readonly TimeSpan _queueRetryDelay;
+    private readonly Func<CancellationToken, Task> _waitBeforeRetry;
     private readonly CancellationTokenSource _disposeCancellation = new();
     private readonly CancellationToken _disposeToken;
     private int _canProduce = 1;
@@ -33,13 +33,13 @@ internal sealed class ContinuousBuildScheduler : IDisposable
         Func<bool> isQueueEmpty,
         Action requestBuild,
         Action<bool> canProduceChanged,
-        TimeSpan queueRetryDelay,
+        Func<CancellationToken, Task> waitBeforeRetry,
         Action? waitingForQueue = null)
     {
         _isQueueEmpty = isQueueEmpty;
         _requestBuild = requestBuild;
         _canProduceChanged = canProduceChanged;
-        _queueRetryDelay = queueRetryDelay;
+        _waitBeforeRetry = waitBeforeRetry;
         _waitingForQueue = waitingForQueue;
         // Captured once: reading CancellationTokenSource.Token after Dispose throws.
         _disposeToken = _disposeCancellation.Token;
@@ -99,7 +99,7 @@ internal sealed class ContinuousBuildScheduler : IDisposable
             while (!CanTriggerBuild)
             {
                 _waitingForQueue?.Invoke();
-                await Task.Delay(_queueRetryDelay, _disposeToken);
+                await _waitBeforeRetry(_disposeToken);
             }
         }
         catch (OperationCanceledException)
