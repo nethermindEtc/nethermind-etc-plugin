@@ -15,6 +15,9 @@
     "PivotTotalDifficulty": "181196982244317",
     "SnapServingEnabled": false
   },
+  "Blocks": {
+    "TargetBlockGasLimit": 8000000
+  },
   "Receipt": {
     "TxLookupLimit": 2350000,
     "CompactReceiptStore": true,
