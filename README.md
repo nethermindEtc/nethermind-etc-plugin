@@ -98,7 +98,7 @@ In `Local` and `Manual` modes, `EtcMining.Threads` sets how many threads search 
 
 The dataset is saved in `EtcMining.DagDir`, by default `etchash` in the data directory, so a restart reads it instead of building it. It keeps the datasets of the current and the previous epoch, in the files and format of go-ethereum's `--ethash.dagdir`. On mainnet each takes about 4.4 GiB, so leave some 13 GiB free: a new epoch's is written before the oldest is deleted. In a directory shared with another client or network, it also deletes their datasets of epochs before the previous one. An empty `EtcMining.DagDir` keeps the dataset only in memory.
 
-Mined blocks move the gas limit towards `Blocks.TargetBlockGasLimit`, by at most 1/1024 of the parent's per block; without it they keep the parent's.
+Mined blocks move the gas limit towards `Blocks.TargetBlockGasLimit`, by at most 1/1024 of the parent's per block; without it they keep the parent's. The `classic` and `mordor` configs set it to 8,000,000 by default.
 
 In `Remote` and `Local` modes, `evm_mine` (if the `Evm` JSON-RPC module is enabled) does not mine a block itself; it forces an immediate template rebuild instead of waiting for the next refresh.
 
