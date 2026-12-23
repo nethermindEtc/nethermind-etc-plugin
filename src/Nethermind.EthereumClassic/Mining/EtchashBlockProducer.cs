@@ -31,7 +31,7 @@ internal sealed class EtchashBlockProducer(
         sealer,
         blockTree,
         stateProvider,
-        new FollowOtherMiners(specProvider),
+        new TargetAdjustedGasLimitCalculator(specProvider, blocksConfig),
         timestamper,
         specProvider,
         logManager,
