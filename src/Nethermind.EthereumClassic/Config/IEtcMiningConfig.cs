@@ -27,4 +27,9 @@ public interface IEtcMiningConfig : IConfig
         Description = "Threads that search for a nonce in Local and Manual modes. 0 uses one thread per processor core minus one, leaving a core to the node.",
         DefaultValue = "0")]
     int Threads { get; set; }
+
+    [ConfigItem(
+        Description = "Directory that keeps the datasets of the Local and Manual modes, so a restart does not build them again. A relative path is taken from the data directory. Empty keeps them only in memory.",
+        DefaultValue = "etchash")]
+    string? DagDir { get; set; }
 }

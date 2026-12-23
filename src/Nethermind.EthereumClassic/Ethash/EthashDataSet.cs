@@ -17,12 +17,24 @@ internal sealed class EthashDataSet : IEthashDataSet
     public EthashDataSet(ulong dataSize, IEthashDataSet cache, int threads)
     {
         long items = (long)(dataSize / EthashBase.HashBytes);
-        _data = GC.AllocateUninitializedArray<uint>(checked((int)(items * EthashBase.WordsInHash)));
+        _data = Allocate(dataSize);
         Parallel.For(0, items, new ParallelOptions { MaxDegreeOfParallelism = threads },
             i => cache.CalcDataSetItem((uint)i, Item(i)));
     }
 
+    /// <summary>A dataset computed before, which <paramref name="read"/> writes into the array it is given.</summary>
+    public EthashDataSet(ulong dataSize, Action<uint[]> read)
+    {
+        _data = Allocate(dataSize);
+        read(_data);
+    }
+
+    public ReadOnlySpan<uint> Data => _data;
+
     public void CalcDataSetItem(uint i, Span<uint> item) => Item(i).CopyTo(item);
+
+    private static uint[] Allocate(ulong dataSize) =>
+        GC.AllocateUninitializedArray<uint>(checked((int)(dataSize / EthashBase.WordBytes)));
 
     private Span<uint> Item(long i) => _data.AsSpan((int)(i * EthashBase.WordsInHash), EthashBase.WordsInHash);
 

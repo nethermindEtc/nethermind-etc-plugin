@@ -133,7 +133,10 @@ public class EthereumClassicModule(
 
         // Override IEthash with Etchash implementation; the local sealer resolves it directly
         // for the Mine overload that takes a cancellation token
-        builder.Register(ctx => new Etchash(ctx.Resolve<ILogManager>(), ecip1099Transition))
+        builder.Register(ctx => new Etchash(
+                ctx.Resolve<ILogManager>(),
+                ecip1099Transition,
+                DagDirectory(ctx.Resolve<IEtcMiningConfig>(), ctx.Resolve<IInitConfig>())))
             .As<IEthash>()
             .AsSelf()
             .SingleInstance();
@@ -248,4 +251,7 @@ public class EthereumClassicModule(
                 .SingleInstance();
         }
     }
+
+    private static string? DagDirectory(IEtcMiningConfig miningConfig, IInitConfig initConfig) =>
+        string.IsNullOrWhiteSpace(miningConfig.DagDir) ? null : miningConfig.DagDir.GetApplicationResourcePath(initConfig.DataDir);
 }

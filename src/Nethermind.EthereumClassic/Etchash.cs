@@ -23,12 +23,15 @@ internal class Etchash : IEthash
     private readonly ILogger _logger;
     private readonly EtchashEpochCalculator _epochCalculator;
     private readonly EtchashHintBasedCache _cache;
+    private readonly EthashDataSetStore? _dataSetStore;
     private readonly Lock _miningDataSetLock = new();
     private (EtchashCacheEpoch Epoch, EthashDataSet DataSet)? _miningDataSet;
 
-    public Etchash(ILogManager logManager, ulong ecip1099Transition)
+    /// <param name="dagDir">The directory that keeps the mining datasets, or null to keep them only in memory.</param>
+    public Etchash(ILogManager logManager, ulong ecip1099Transition, string? dagDir = null)
     {
         _logger = logManager.GetClassLogger<Etchash>();
+        _dataSetStore = dagDir is null ? null : new EthashDataSetStore(dagDir, _logger);
         _epochCalculator = new EtchashEpochCalculator(ecip1099Transition);
         _cache = new EtchashHintBasedCache(BuildCache);
         if (_logger.IsInfo)
@@ -120,7 +123,7 @@ internal class Etchash : IEthash
     }
 
     /// <summary>
-    /// The full dataset of the epoch, built once and kept for the blocks that follow, when its build costs less than
+    /// The full dataset of the epoch, read from disk or built once and kept for the blocks that follow, when its build costs less than
     /// the expected search over the cache: a hash computes 128 dataset items from the cache, and a block takes
     /// <c>difficulty</c> hashes on average. Below that, as on chains of difficulty 1, the cache is cheaper.
     /// </summary>
@@ -133,11 +136,19 @@ internal class Etchash : IEthash
             if (!IsDataSetWorthBuilding(difficulty, dataSize)) return cache;
 
             _miningDataSet = null;
+            if (_dataSetStore?.TryLoad(epoch, dataSize, cache) is { } saved)
+            {
+                _miningDataSet = (epoch, saved);
+                if (_logger.IsInfo) _logger.Info($"Loaded the Etchash dataset of epoch {epoch.DagEpoch} from {_dataSetStore.PathOf(epoch)}");
+                return saved;
+            }
+
             if (_logger.IsInfo) _logger.Info($"Building the Etchash dataset of epoch {epoch.DagEpoch} ({dataSize / (1024 * 1024)} MiB) for mining");
             long started = Stopwatch.GetTimestamp();
             EthashDataSet dataSet = new(dataSize, cache, threads);
             _miningDataSet = (epoch, dataSet);
             if (_logger.IsInfo) _logger.Info($"Built the Etchash dataset of epoch {epoch.DagEpoch} in {Stopwatch.GetElapsedTime(started).TotalSeconds:F1} s");
+            _dataSetStore?.Save(epoch, dataSet);
             return dataSet;
         }
     }
